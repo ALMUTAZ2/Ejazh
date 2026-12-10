@@ -638,11 +638,11 @@ app.post('/api/admin/reset-password', async (req, res) => {
   }
 });
 
-// Serve built frontend in production (e.g. Render / Railway)
+// Serve built frontend in production (e.g. Render / Railway, not Vercel)
 const distDir = path.join(__dirname, 'dist');
-if (process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
+if (!process.env.VERCEL && process.env.NODE_ENV === 'production' && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
-  app.get('/{*splat}', (_req, res) => {
+  app.get('*', (_req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }

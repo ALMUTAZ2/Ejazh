@@ -82,7 +82,13 @@ export const LoginScreen: React.FC = () => {
     try {
       if (targetEmp === '100889') {
         const resp = await fetch('/api/manager/forgot-password', { method: 'POST' });
-        const data = (await resp.json()) as { ok?: boolean; message?: string; error?: string };
+        const rawText = await resp.text();
+        let data: { ok?: boolean; message?: string; error?: string } = {};
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error('تعذر الاتصال بخادم البريد على Vercel. تأكد من إعداد متغيرات البيئة (Environment Variables).');
+        }
         if (!resp.ok || !data.ok) {
           throw new Error(data.error || 'تعذر إرسال كود التحقق إلى بريد الرئيس المباشر.');
         }
@@ -121,7 +127,13 @@ export const LoginScreen: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code }),
       });
-      const data = (await resp.json()) as { ok?: boolean; message?: string; error?: string };
+      const rawText = await resp.text();
+      let data: { ok?: boolean; message?: string; error?: string } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error('استجابة غير صالحة من الخادم. تأكد من إعداد متغيرات البيئة في Vercel.');
+      }
       if (!resp.ok || !data.ok) {
         throw new Error(data.error || 'كود التحقق غير صحيح.');
       }

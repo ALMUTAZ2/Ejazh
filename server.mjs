@@ -19,8 +19,11 @@ const GMAIL_USER = process.env.GMAIL_USER || MANAGER_EMAIL;
 const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || '').trim();
 
 let lastWeeklyReportDate = '';
+let adminAuthInstance = null;
+let adminDbInstance = null;
+let firebaseInitError = '';
 
-const OTP_DOC_REF = () => adminDb.collection('systemSettings').doc('managerRecoveryOtp');
+const OTP_DOC_REF = () => getAdminDb().collection('systemSettings').doc('managerRecoveryOtp');
 
 async function sendManagerEmail({ subject, html }) {
   if (!GMAIL_APP_PASSWORD) {
@@ -74,7 +77,7 @@ async function sendWeeklyLeaveReportIfAny(force = false) {
   const weekStart = addDaysIso(isoDate, 1); // Upcoming week (Sun..Sat)
   const weekEnd = addDaysIso(isoDate, 7);
 
-  const snap = await adminDb
+  const snap = await getAdminDb()
     .collection('leaveRequests')
     .where('status', '==', 'approved')
     .get();
@@ -136,15 +139,33 @@ const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
 ]);
 
 function loadServiceAccount() {
-  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    return JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  const rawEnv = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (rawEnv) {
+    try {
+      const parsed = JSON.parse(rawEnv);
+      if (parsed.private_key && typeof parsed.private_key === 'string') {
+        parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+      }
+      return parsed;
+    } catch {
+      try {
+        const decoded = Buffer.from(rawEnv, 'base64').toString('utf8');
+        const parsed = JSON.parse(decoded);
+        if (parsed.private_key && typeof parsed.private_key === 'string') {
+          parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+        }
+        return parsed;
+      } catch {
+        throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is invalid JSON.');
+      }
+    }
   }
   const files = fs.readdirSync(__dirname);
   const candidate = files.find(
     (f) => f === 'serviceAccountKey.json' || /^.*-firebase-adminsdk-.*\.json$/.test(f)
   );
   if (!candidate) {
-    throw new Error('Firebase Service Account JSON file not found.');
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON environment variable is missing.');
   }
   return JSON.parse(fs.readFileSync(path.join(__dirname, candidate), 'utf8'));
 }
@@ -156,19 +177,58 @@ function deriveServerAuthPassword(employeeNumber, rawPassword) {
   return `Sec#${hashHex.slice(0, 28)}`;
 }
 
-if (!getApps().length) {
-  const serviceAccount = loadServiceAccount();
-  initializeApp({ credential: cert(serviceAccount) });
+function ensureFirebaseAdmin() {
+  if (adminAuthInstance && adminDbInstance) {
+    return { adminAuth: adminAuthInstance, adminDb: adminDbInstance };
+  }
+  if (!getApps().length) {
+    const serviceAccount = loadServiceAccount();
+    initializeApp({ credential: cert(serviceAccount) });
+  }
+  adminAuthInstance = getAuth();
+  adminDbInstance = getFirestore(FIRESTORE_DATABASE_ID);
+  firebaseInitError = '';
+  return { adminAuth: adminAuthInstance, adminDb: adminDbInstance };
 }
 
-const adminAuth = getAuth();
-const adminDb = getFirestore(FIRESTORE_DATABASE_ID);
+function getAdminAuth() {
+  return ensureFirebaseAdmin().adminAuth;
+}
+
+function getAdminDb() {
+  return ensureFirebaseAdmin().adminDb;
+}
+
+try {
+  ensureFirebaseAdmin();
+} catch (err) {
+  firebaseInitError = err instanceof Error ? err.message : String(err);
+  console.warn('[Firebase Admin Init]', firebaseInitError);
+}
 
 const app = express();
 app.use(express.json({ limit: '100kb' }));
 
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health') return next();
+  try {
+    ensureFirebaseAdmin();
+    return next();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return res.status(503).json({
+      error: `خادم Firebase Admin غير مهيأ على Vercel: ${msg}. تأكد من إضافة FIREBASE_SERVICE_ACCOUNT_JSON في Environment Variables ثم أعد النشر.`,
+    });
+  }
+});
+
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, emailConfigured: Boolean(GMAIL_APP_PASSWORD) });
+  res.json({
+    ok: true,
+    firebaseAdminReady: Boolean(adminAuthInstance && adminDbInstance),
+    firebaseInitError: firebaseInitError || undefined,
+    emailConfigured: Boolean(GMAIL_APP_PASSWORD),
+  });
 });
 
 // 1. Direct Manager (100889) forgot-password OTP request -> sends 6-digit code to motazz2020@gmail.com
@@ -240,17 +300,17 @@ app.post('/api/manager/verify-otp-reset', async (req, res) => {
     const derivedPassword = deriveServerAuthPassword('100889', newPassword);
     const corporateEmail = `emp.100889${CORPORATE_AUTH_DOMAIN_SUFFIX}`;
 
-    const empSnap = await adminDb.collection('employees').doc('emp-100889').get();
+    const empSnap = await getAdminDb().collection('employees').doc('emp-100889').get();
     let targetUid = empSnap.exists ? String(empSnap.data()?.authUid || '').trim() : '';
     if (!targetUid) {
-      const userRecord = await adminAuth.getUserByEmail(corporateEmail);
+      const userRecord = await getAdminAuth().getUserByEmail(corporateEmail);
       targetUid = userRecord.uid;
     }
 
-    await adminAuth.updateUser(targetUid, { password: derivedPassword });
+    await getAdminAuth().updateUser(targetUid, { password: derivedPassword });
     console.log('[Manager OTP] Password updated in Firebase Auth for 100889');
     if (empSnap.exists) {
-      await adminDb.collection('employees').doc('emp-100889').update({
+      await getAdminDb().collection('employees').doc('emp-100889').update({
         mustChangePassword: false,
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -288,7 +348,7 @@ app.post('/api/notify/leave-submitted', async (req, res) => {
     if (!idToken) {
       return res.status(401).json({ error: 'غير مصرح.' });
     }
-    await adminAuth.verifyIdToken(idToken);
+    await getAdminAuth().verifyIdToken(idToken);
 
     const {
       employeeName,
@@ -346,9 +406,9 @@ app.post('/api/admin/send-weekly-report', async (req, res) => {
     const authHeader = String(req.headers.authorization || '');
     const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!idToken) return res.status(401).json({ error: 'غير مصرح.' });
-    const decoded = await adminAuth.verifyIdToken(idToken);
+    const decoded = await getAdminAuth().verifyIdToken(idToken);
     if (!BOOTSTRAPPED_ADMIN_EMAILS.has(String(decoded.email || '').toLowerCase())) {
-      const mapSnap = await adminDb.collection('userMappings').doc(decoded.uid).get();
+      const mapSnap = await getAdminDb().collection('userMappings').doc(decoded.uid).get();
       const role = mapSnap.exists ? mapSnap.data()?.role : '';
       if (role !== 'admin' && role !== 'manager') {
         return res.status(403).json({ error: 'غير مصرح.' });
@@ -369,11 +429,11 @@ app.post('/api/employee/clear-must-change-password', async (req, res) => {
     if (!idToken) {
       return res.status(401).json({ error: 'يجب تسجيل الدخول.' });
     }
-    const decoded = await adminAuth.verifyIdToken(idToken);
-    const mapSnap = await adminDb.collection('userMappings').doc(decoded.uid).get();
+    const decoded = await getAdminAuth().verifyIdToken(idToken);
+    const mapSnap = await getAdminDb().collection('userMappings').doc(decoded.uid).get();
     let employeeId = mapSnap.exists ? String(mapSnap.data()?.employeeId || '').trim() : '';
     if (!employeeId) {
-      const empQuery = await adminDb
+      const empQuery = await getAdminDb()
         .collection('employees')
         .where('authUid', '==', decoded.uid)
         .limit(1)
@@ -383,7 +443,7 @@ app.post('/api/employee/clear-must-change-password', async (req, res) => {
     if (!employeeId) {
       return res.status(404).json({ error: 'ملف الموظف غير موجود.' });
     }
-    await adminDb.collection('employees').doc(employeeId).update({
+    await getAdminDb().collection('employees').doc(employeeId).update({
       mustChangePassword: false,
       updatedAt: FieldValue.serverTimestamp(),
     });
@@ -401,7 +461,7 @@ app.post('/api/leave/check-group-conflict', async (req, res) => {
     if (!idToken) {
       return res.status(401).json({ error: 'غير مصرح.' });
     }
-    await adminAuth.verifyIdToken(idToken);
+    await getAdminAuth().verifyIdToken(idToken);
 
     const employeeId = String(req.body?.employeeId || '').trim();
     const startDate = String(req.body?.startDate || '').trim();
@@ -412,12 +472,12 @@ app.post('/api/leave/check-group-conflict', async (req, res) => {
       return res.json({ conflict: false });
     }
 
-    const empSnap = await adminDb.collection('employees').doc(employeeId).get();
+    const empSnap = await getAdminDb().collection('employees').doc(employeeId).get();
     if (!empSnap.exists) return res.json({ conflict: false });
     const workGroup = String(empSnap.data()?.workGroup || '').trim();
     if (!workGroup) return res.json({ conflict: false });
 
-    const groupEmpsSnap = await adminDb
+    const groupEmpsSnap = await getAdminDb()
       .collection('employees')
       .where('workGroup', '==', workGroup)
       .get();
@@ -429,7 +489,7 @@ app.post('/api/leave/check-group-conflict', async (req, res) => {
 
     for (let i = 0; i < peerIds.length; i += 10) {
       const chunk = peerIds.slice(i, i + 10);
-      const reqsSnap = await adminDb
+      const reqsSnap = await getAdminDb()
         .collection('leaveRequests')
         .where('employeeId', 'in', chunk)
         .get();
@@ -465,7 +525,7 @@ app.post('/api/forgot-password', async (req, res) => {
       return res.status(400).json({ error: 'يرجى إدخال رقم وظيفي صحيح مكوّن من أرقام فقط.' });
     }
     const reqId = `pwd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    await adminDb.collection('passwordResetRequests').doc(reqId).set({
+    await getAdminDb().collection('passwordResetRequests').doc(reqId).set({
       employeeNumber: cleaned,
       note: String(req.body?.note || '').trim().slice(0, 300),
       status: 'pending',
@@ -487,12 +547,12 @@ app.post('/api/admin/reset-password', async (req, res) => {
       return res.status(401).json({ error: 'يجب تسجيل الدخول لتنفيذ هذا الإجراء.' });
     }
 
-    const decoded = await adminAuth.verifyIdToken(idToken);
+    const decoded = await getAdminAuth().verifyIdToken(idToken);
     const callerEmail = String(decoded.email || '').toLowerCase();
 
     let isAuthorized = BOOTSTRAPPED_ADMIN_EMAILS.has(callerEmail);
     if (!isAuthorized) {
-      const mappingSnap = await adminDb.collection('userMappings').doc(decoded.uid).get();
+      const mappingSnap = await getAdminDb().collection('userMappings').doc(decoded.uid).get();
       if (mappingSnap.exists) {
         const data = mappingSnap.data();
         if (data?.isActive === true && (data?.role === 'admin' || data?.role === 'manager')) {
@@ -515,7 +575,7 @@ app.post('/api/admin/reset-password', async (req, res) => {
       return res.status(400).json({ error: 'كلمة المرور يجب أن تكون 4 أرقام/أحرف على الأقل.' });
     }
 
-    const empRef = adminDb.collection('employees').doc(employeeId);
+    const empRef = getAdminDb().collection('employees').doc(employeeId);
     const empSnap = await empRef.get();
     if (!empSnap.exists) {
       return res.status(404).json({ error: 'ملف الموظف غير موجود.' });
@@ -532,16 +592,14 @@ app.post('/api/admin/reset-password', async (req, res) => {
 
     let targetUid = String(emp.authUid || '').trim();
     if (targetUid) {
-      await adminAuth.updateUser(targetUid, { password: derivedPassword });
-    console.log('[Manager OTP] Password updated in Firebase Auth for 100889');
+      await getAdminAuth().updateUser(targetUid, { password: derivedPassword });
     } else {
       try {
-        const userRecord = await adminAuth.getUserByEmail(corporateEmail);
+        const userRecord = await getAdminAuth().getUserByEmail(corporateEmail);
         targetUid = userRecord.uid;
-        await adminAuth.updateUser(targetUid, { password: derivedPassword });
-    console.log('[Manager OTP] Password updated in Firebase Auth for 100889');
+        await getAdminAuth().updateUser(targetUid, { password: derivedPassword });
       } catch {
-        const created = await adminAuth.createUser({
+        const created = await getAdminAuth().createUser({
           email: corporateEmail,
           password: derivedPassword,
           displayName: emp.fullName || employeeNumber,
@@ -558,7 +616,7 @@ app.post('/api/admin/reset-password', async (req, res) => {
 
     const resetRequestId = String(req.body?.requestId || '').trim();
     if (resetRequestId && /^[a-zA-Z0-9_-]{1,128}$/.test(resetRequestId)) {
-      await adminDb.collection('passwordResetRequests').doc(resetRequestId).set(
+      await getAdminDb().collection('passwordResetRequests').doc(resetRequestId).set(
         {
           status: 'completed',
           resolvedBy: String(decoded.email || decoded.uid),

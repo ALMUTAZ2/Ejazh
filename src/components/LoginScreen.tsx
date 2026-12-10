@@ -1,45 +1,41 @@
 import React, { useState } from 'react';
 import {
-  Eye,
-  EyeOff,
-  Lock,
-  UserCheck,
-  Moon,
-  Sun,
   AlertCircle,
-  HelpCircle,
   ArrowLeft,
-  ExternalLink,
   CalendarDays,
   Clock,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  Lock,
+  Moon,
   ShieldCheck,
+  Sun,
+  User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { firebaseConfig } from '../lib/firebase';
 import { submitForgotPasswordRequest } from '../services/firestoreService';
 
-const BrandDots: React.FC<{ size?: 'sm' | 'md' }> = ({ size = 'sm' }) => {
-  const dim = size === 'md' ? 'w-[45px] h-[45px]' : 'w-[38px] h-[38px]';
-  const dot = size === 'md' ? 'w-2.5 h-2.5' : 'w-2 h-2';
-  const centerDot = size === 'md' ? 'w-3 h-3' : 'w-2.5 h-2.5';
+function LogoDots({ size = 44 }: { size?: number }) {
+  const dots: [number, number, string][] = [];
+  const colors = ['#2dd4bf', '#3b82f6', '#34d399'];
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      if ((r === 0 || r === 3) && (c === 0 || c === 3)) continue;
+      dots.push([c * 12 + 6, r * 12 + 6, colors[(r + c) % 3] ?? 'currentColor']);
+    }
+  }
   return (
-    <span
-      aria-hidden="true"
-      className={`${dim} grid grid-cols-3 gap-1 place-items-center shrink-0`}
-    >
-      <i className={`${dot} rounded-full bg-[#1c78cb] block`} />
-      <i className={`${dot} rounded-full bg-[#20b6a5] block`} />
-      <i className={`${dot} rounded-full bg-[#1c78cb] block`} />
-      <i className={`${dot} rounded-full bg-[#20b6a5] block`} />
-      <i className={`${centerDot} rounded-full bg-[#1c78cb] block`} />
-      <i className={`${dot} rounded-full bg-[#20b6a5] block`} />
-      <i className={`${dot} rounded-full bg-[#1c78cb] block`} />
-      <i className={`${dot} rounded-full bg-[#20b6a5] block`} />
-      <i className={`${dot} rounded-full bg-[#1c78cb] block`} />
-    </span>
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="shrink-0">
+      {dots.map(([x, y, f], i) => (
+        <circle key={i} cx={x} cy={y} r={4.2} fill={f} />
+      ))}
+    </svg>
   );
-};
+}
 
 export const LoginScreen: React.FC = () => {
   const { signInWithEmployeeNumber, firestoreOnline } = useAuth();
@@ -52,6 +48,7 @@ export const LoginScreen: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [providerDisabled, setProviderDisabled] = useState(false);
+
   const [showResetHelp, setShowResetHelp] = useState(false);
   const [resetEmpNumber, setResetEmpNumber] = useState('');
   const [resetSubmitting, setResetSubmitting] = useState(false);
@@ -142,196 +139,129 @@ export const LoginScreen: React.FC = () => {
   };
 
   const consoleAuthUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
+  const isDark = theme === 'dark';
 
   return (
-    <div
-      dir="rtl"
-      className="min-h-screen grid grid-cols-1 lg:grid-cols-[44%_56%] bg-[#f4f8fd] dark:bg-[#0c1e3d] text-[#102b5b] dark:text-[#e7efff]"
-    >
-      {/* Right Hero Panel */}
-      <aside
-        className="relative overflow-hidden min-h-[auto] lg:min-h-screen px-[6vw] lg:px-[5vw] py-7 lg:py-[42px] text-white flex flex-col justify-between"
-        style={{
-          background:
-            'radial-gradient(ellipse at 50% 48%, rgba(14,65,131,0.42), transparent 48%), linear-gradient(145deg, #061a43, #06285d 65%, #04183c)',
-        }}
+    <div dir="rtl" className="min-h-screen bg-white dark:bg-[#060f24] text-[#0f172a] dark:text-slate-100">
+      <div
+        dir="ltr"
+        className="grid min-h-screen sm:grid-cols-[1.15fr_0.85fr] lg:grid-cols-[1.3fr_1fr]"
       >
-        {/* Decorative Rings */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-[10%] -inset-x-[12%] h-[42%] rounded-[50%] border border-[#00beca]/25 -rotate-10"
+        {/* Form side */}
+        <section
+          dir="rtl"
+          className="relative flex flex-col overflow-hidden"
           style={{
-            boxShadow:
-              '0 -18px 0 -1px rgba(0,190,202,0.08), 0 -38px 0 -1px rgba(0,190,202,0.07), 0 -58px 0 -1px rgba(0,190,202,0.05)',
+            background: isDark
+              ? 'linear-gradient(160deg, #0b1630, #070e20)'
+              : 'linear-gradient(160deg, #fafcff, #f0f5fc)',
           }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-[20%] -right-[25%] w-[80%] h-[75%] rounded-[50%] border border-[#3583d5]/15 rotate-[35deg]"
-          style={{
-            boxShadow: '0 0 0 18px rgba(53,131,213,0.025), 0 0 0 38px rgba(53,131,213,0.025)',
-          }}
-        />
-        {/* Bottom Energy Glow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-0 left-0 w-full h-[22%] opacity-65"
-          style={{
-            background:
-              'linear-gradient(160deg, transparent 30%, rgba(0,192,197,0.28) 31%, transparent 33%, transparent 44%, rgba(0,127,199,0.3) 45%, transparent 47%), linear-gradient(0deg, rgba(0,164,190,0.12), transparent)',
-          }}
-        />
-
-        <div className="relative z-10 max-w-[650px] w-full mx-auto lg:mr-auto lg:ml-0">
-          <div className="flex items-center gap-3.5 text-[15px] sm:text-[17px] font-bold leading-snug">
-            <BrandDots size="md" />
-            <div>
-              <div>الشركة السعودية للطاقة</div>
-              <small className="block text-xs text-[#a9c6e8] font-medium">
-                قسم استلام الاصول
-              </small>
-            </div>
-          </div>
-
-          <p className="text-[#36d5c2] text-sm font-semibold mt-8 lg:mt-[82px] mb-4 lg:mb-5">
-            منظومة الإجازات الرقمية
-          </p>
-
-          <h2 className="text-[29px] sm:text-[34px] lg:text-[clamp(34px,3.4vw,50px)] font-extrabold leading-[1.4] mb-4 max-w-[590px]">
-            وقتك مهم..
-            <span className="block text-[#29c5b2]">وإجازتك أسهل</span>
-          </h2>
-
-          <p className="text-sm sm:text-[17px] leading-[1.9] text-[#c5d4e9] max-w-[540px]">
-            خدمات إلكترونية متكاملة تختصر الإجراءات، وتسهل متابعة الإجازات واعتمادها.
-          </p>
-
-          <div className="mt-7 lg:mt-[52px] grid grid-cols-3 rounded-[20px] border border-[#b3d0f1]/20 bg-white/[0.045] backdrop-blur-md py-5 sm:py-6 px-2 sm:px-2.5">
-            <div className="text-center px-1 sm:px-2.5 border-l border-[#b3d0f1]/15">
-              <CalendarDays className="w-6 h-6 text-[#b9d3f2] mx-auto mb-2" />
-              <strong className="block text-[26px] sm:text-[34px] leading-tight text-[#32c8b5] font-extrabold font-mono tabular-nums">
-                30
-              </strong>
-              <b className="block text-sm sm:text-[17px] my-1 text-white">يوماً</b>
-              <small className="text-[10px] sm:text-xs text-[#b9cbe3]">رصيد الإجازة السنوي</small>
-            </div>
-            <div className="text-center px-1 sm:px-2.5 border-l border-[#b3d0f1]/15">
-              <Clock className="w-6 h-6 text-[#b9d3f2] mx-auto mb-2" />
-              <strong className="block text-[26px] sm:text-[34px] leading-tight text-[#32c8b5] font-extrabold font-mono tabular-nums">
-                24/7
-              </strong>
-              <b className="block text-sm sm:text-[17px] my-1 text-white">متاحة دائماً</b>
-              <small className="text-[10px] sm:text-xs text-[#b9cbe3]">تقديم ومتابعة الطلبات</small>
-            </div>
-            <div className="text-center px-1 sm:px-2.5">
-              <ShieldCheck className="w-6 h-6 text-[#b9d3f2] mx-auto mb-2" />
-              <strong className="block text-[26px] sm:text-[34px] leading-tight text-[#4ba6e9] font-extrabold font-mono tabular-nums">
-                100%
-              </strong>
-              <b className="block text-sm sm:text-[17px] my-1 text-white">رقمية</b>
-              <small className="text-[10px] sm:text-xs text-[#b9cbe3]">توثيق وتتبع الإجراءات</small>
-            </div>
-          </div>
-        </div>
-
-        <div className="hidden lg:flex relative z-10 justify-between items-center text-[11px] text-white/90 pt-6">
-          <span>بوابة إجازاتي</span>
-          <span>إدارة الإجازات والموافقات بوضوح وسهولة</span>
-        </div>
-      </aside>
-
-      {/* Left Login Form Column */}
-      <main
-        className="relative flex flex-col justify-between min-h-[80vh] lg:min-h-screen px-[6vw] lg:px-[4.5vw] pt-6 pb-5"
-        style={
-          theme === 'dark'
-            ? { background: 'linear-gradient(145deg, #0c1e3d, #122b50)' }
-            : {
-                background:
-                  'radial-gradient(ellipse at 15% 85%, #e4effb 0, transparent 36%), linear-gradient(145deg, #f9fbff, #eef4fb)',
-              }
-        }
-      >
-        {/* Topbar */}
-        <header className="flex items-center justify-between gap-4 text-xs sm:text-sm text-[#607698] dark:text-[#a9bddb]">
-          <div className="flex items-center gap-3 font-semibold text-[#102b5b] dark:text-[#e7efff]">
-            <BrandDots size="sm" />
-            <span>
-              الشركة السعودية للطاقة
-              <br />
-              <span className="font-normal text-[#607698] dark:text-[#a9bddb]">بوابة الموظفين</span>
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex items-center gap-2 rounded-full border border-[#dce6f4] dark:border-[#385276] bg-white dark:bg-[#10264a] text-[#38547d] dark:text-[#eaf2ff] px-4 py-2 text-xs sm:text-sm font-medium hover:bg-[#f0f5fc] dark:hover:bg-[#163362] transition-colors whitespace-nowrap shrink-0"
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
-            ) : (
-              <Moon className="w-4 h-4 text-[#38547d]" />
-            )}
-            <span>{theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}</span>
-          </button>
-        </header>
-
-        {/* Centered Login Card */}
-        <section className="flex-1 flex items-center justify-center py-9 lg:py-12">
-          <form
-            onSubmit={handleEmployeeLogin}
-            className="w-full max-w-[470px] bg-white/90 dark:bg-[#10264a] border border-[#e0e9f5] dark:border-[#29436b] rounded-[24px] p-7 sm:p-[38px_34px] shadow-[0_18px_55px_rgba(20,55,100,0.08)]"
-          >
-            <h1 className="text-2xl sm:text-[28px] font-extrabold leading-snug text-[#09275a] dark:text-[#f0f5ff] mb-2">
-              تسجيل الدخول إلى البوابة
-            </h1>
-            <p className="text-sm leading-[1.9] text-[#7184a7] dark:text-[#a9bddb] mb-7">
-              أدخل الرقم الوظيفي وكلمة المرور للوصول إلى لوحة التحكم الخاصة بك.
-            </p>
-
-            {!firestoreOnline && (
-              <div className="mb-4 p-3.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>تعذر الوصول لخادم قاعدة البيانات حالياً. يرجى التحقق من اتصال الشبكة.</span>
-              </div>
-            )}
-
-            {errorMsg && (
-              <div className="mb-4 p-3.5 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-xs space-y-2">
-                <div className="flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{errorMsg}</span>
+        >
+          <header className="flex items-center justify-between px-6 sm:px-8 py-6">
+            <div className="flex items-center gap-3">
+              <LogoDots />
+              <div className="text-sm leading-6 text-slate-500 dark:text-slate-400">
+                <div className="font-semibold text-[#001F5E] dark:text-white">
+                  الشركة السعودية للطاقة
                 </div>
-                {providerDisabled && (
-                  <div className="pt-2 border-t border-rose-200 dark:border-rose-800/60 space-y-1.5 text-[11px]">
-                    <p className="font-semibold">لتفعيل دخول الموظفين بالرقم الوظيفي وكلمة المرور:</p>
-                    <p>
-                      افتح لوحة Firebase Authentication وفعّل خيار <strong>Email/Password</strong>.
-                    </p>
-                    <a
-                      href={consoleAuthUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold underline text-[#1265d8] dark:text-[#4DA6FF]"
-                    >
-                      <span>فتح إعدادات Firebase Authentication</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                )}
+                <div>بوابة الموظفين</div>
               </div>
-            )}
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0e1b38] px-5 py-2.5 text-sm font-medium text-[#001F5E] dark:text-slate-100 shadow-xs hover:bg-slate-50 dark:hover:bg-[#14254c] transition-colors"
+            >
+              <span>{isDark ? 'الوضع الفاتح' : 'الوضع الداكن'}</span>
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </header>
 
-            <div className="mb-5">
+          <div className="relative flex flex-1 items-center justify-center px-6 py-8">
+            {/* Decorative floating calendar illustration */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-6 left-6 hidden xl:block select-none"
+            >
+              <div className="relative h-56 w-56 rotate-[-6deg] rounded-3xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-[#0e1b38] p-5 shadow-lg">
+                <div className="-mt-8 mb-4 flex justify-around">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="h-8 w-3 rounded-full border-2 border-slate-400/40 bg-white dark:bg-[#0e1b38]"
+                    />
+                  ))}
+                </div>
+                <div className="grid grid-cols-4 gap-2.5">
+                  {Array.from({ length: 12 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className={`h-8 rounded-md ${
+                        i === 8 ? 'bg-[#34d399]' : 'bg-slate-100 dark:bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="absolute -bottom-5 -right-5 flex w-16 h-16 items-center justify-center rounded-full bg-[#34d399] text-3xl font-bold text-white shadow-lg">
+                  ✓
+                </div>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleEmployeeLogin}
+              className="relative z-10 w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0e1b38] p-8 sm:p-9"
+              style={{
+                boxShadow: isDark
+                  ? '0 20px 50px -20px rgba(0, 0, 0, 0.55)'
+                  : '0 20px 50px -20px rgba(30, 64, 175, 0.22)',
+              }}
+            >
+              <h1 className="text-2xl font-extrabold text-[#102b5b] dark:text-white">
+                تسجيل الدخول إلى البوابة
+              </h1>
+              <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+                أدخل الرقم الوظيفي وكلمة المرور للوصول إلى لوحة التحكم الخاصة بك.
+              </p>
+
+              {!firestoreOnline && (
+                <div className="mt-4 p-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>تعذر الوصول لخادم قاعدة البيانات حالياً. يرجى التحقق من اتصال الشبكة.</span>
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="mt-4 p-3 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-xs space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{errorMsg}</span>
+                  </div>
+                  {providerDisabled && (
+                    <div className="pt-2 border-t border-rose-200 dark:border-rose-800/60 space-y-1 text-[11px]">
+                      <p className="font-semibold">لتفعيل دخول الموظفين:</p>
+                      <a
+                        href={consoleAuthUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold underline text-[#005BC5] dark:text-[#4DA6FF]"
+                      >
+                        <span>فتح إعدادات Firebase Authentication</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <label
                 htmlFor="emp-number"
-                className="block text-sm font-semibold text-[#102b5b] dark:text-[#f0f5ff] mb-2"
+                className="mt-7 block text-sm font-bold text-[#0f172a] dark:text-slate-100"
               >
                 الرقم الوظيفي
               </label>
-              <div className="relative">
-                <UserCheck className="w-4 h-4 text-[#6c83aa] absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#f8fafc] dark:bg-[#070e20] px-4 py-3.5 focus-within:ring-2 focus-within:ring-[#0070F3]">
+                <User className="w-5 h-5 shrink-0 text-slate-400" />
                 <input
                   id="emp-number"
                   type="text"
@@ -341,20 +271,18 @@ export const LoginScreen: React.FC = () => {
                   value={employeeNumber}
                   onChange={(e) => setEmployeeNumber(e.target.value.replace(/\D/g, '').slice(0, 20))}
                   placeholder="مثال: 1093540407"
-                  className="w-full h-[54px] pr-11 pl-11 rounded-[14px] border border-[#d3dfef] dark:border-[#385276] bg-[#f9fbfe] dark:bg-[#0b1d3b] text-sm font-mono tabular-nums text-[#102b5b] dark:text-white placeholder:text-slate-400 outline-none focus:border-[#5d94e8] focus:shadow-[0_0_0_4px_rgba(23,104,223,0.09)] transition-all"
+                  className="w-full bg-transparent text-sm font-mono tabular-nums outline-none placeholder:text-slate-400 text-[#0f172a] dark:text-white"
                 />
               </div>
-            </div>
 
-            <div className="mb-4">
               <label
                 htmlFor="emp-password"
-                className="block text-sm font-semibold text-[#102b5b] dark:text-[#f0f5ff] mb-2"
+                className="mt-5 block text-sm font-bold text-[#0f172a] dark:text-slate-100"
               >
                 كلمة المرور
               </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#6c83aa] absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#f8fafc] dark:bg-[#070e20] px-4 py-3.5 focus-within:ring-2 focus-within:ring-[#0070F3]">
+                <Lock className="w-5 h-5 shrink-0 text-slate-400" />
                 <input
                   id="emp-password"
                   type={showPassword ? 'text' : 'password'}
@@ -363,80 +291,78 @@ export const LoginScreen: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="أدخل كلمة المرور"
-                  className="w-full h-[54px] pr-11 pl-11 rounded-[14px] border border-[#d3dfef] dark:border-[#385276] bg-[#f9fbfe] dark:bg-[#0b1d3b] text-sm text-[#102b5b] dark:text-white placeholder:text-slate-400 outline-none focus:border-[#5d94e8] focus:shadow-[0_0_0_4px_rgba(23,104,223,0.09)] transition-all"
+                  className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400 text-[#0f172a] dark:text-white"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6c83aa] hover:text-[#102b5b] dark:hover:text-white p-1"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                 </button>
               </div>
-            </div>
 
-            <div className="flex items-center justify-between gap-3 text-[13px] mb-6">
-              <label className="inline-flex items-center gap-2 text-[#617797] dark:text-[#a9bddb] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-[17px] h-[17px] accent-[#1768df] rounded"
-                />
-                <span>تذكر الجلسة بأمان</span>
-              </label>
+              <div className="mt-5 flex items-center justify-between text-sm">
+                <label className="flex cursor-pointer items-center gap-2 text-slate-600 dark:text-slate-300 select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 accent-[#0070F3]"
+                  />
+                  <span>تذكر الجلسة</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowResetHelp((v) => !v);
+                    if (!resetEmpNumber && employeeNumber) {
+                      setResetEmpNumber(employeeNumber);
+                    }
+                    setResetSentMsg('');
+                    setResetErrorMsg('');
+                    setManagerOtpStage(false);
+                    setManagerOtpCode('');
+                  }}
+                  className="flex items-center gap-1 text-[#0070F3] dark:text-[#4DA6FF] font-semibold hover:underline"
+                >
+                  <span>نسيت كلمة المرور؟</span>
+                  <HelpCircle className="w-4 h-4" />
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setShowResetHelp((v) => !v);
-                  if (!resetEmpNumber && employeeNumber) {
-                    setResetEmpNumber(employeeNumber);
-                  }
-                  setResetSentMsg('');
-                  setResetErrorMsg('');
-                  setManagerOtpStage(false);
-                  setManagerOtpCode('');
-                }}
-                className="inline-flex items-center gap-1 text-[#1265d8] dark:text-[#4DA6FF] font-semibold hover:underline"
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-                <span>نسيت كلمة المرور؟</span>
-              </button>
-            </div>
-
-            {showResetHelp && (
-              <div className="mb-5 p-4 rounded-xl border border-[#dce6f4] dark:border-[#385276] bg-[#f4f8fd] dark:bg-[#0b1d3b] text-xs text-[#617797] dark:text-[#a9bddb] leading-relaxed space-y-2.5">
-                <p className="font-semibold text-[#102b5b] dark:text-white">
-                  طلب إعادة تعيين كلمة المرور من الرئيس المباشر
-                </p>
-                <p>
-                  أدخل رقمك الوظيفي لإرسال طلب إلى الرئيس المباشر لتعيين كلمة مرور مؤقتة جديدة لك:
-                </p>
-                {!managerOtpStage ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={resetEmpNumber}
-                      onChange={(e) =>
-                        setResetEmpNumber(e.target.value.replace(/\D/g, '').slice(0, 20))
-                      }
-                      placeholder="الرقم الوظيفي (مثال: 1093540407)"
-                      className="flex-1 h-10 px-3 rounded-lg border border-[#d3dfef] dark:border-[#385276] bg-white dark:bg-[#10264a] text-xs font-mono tabular-nums text-[#102b5b] dark:text-white outline-none focus:border-[#5d94e8]"
-                    />
-                    <button
-                      type="button"
-                      disabled={resetSubmitting}
-                      onClick={handleForgotSubmit}
-                      className="h-10 px-3.5 rounded-lg bg-[#1768df] hover:bg-[#1255ba] text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      {resetSubmitting ? 'جاري الإرسال...' : 'إرسال الطلب'}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
+              {showResetHelp && (
+                <div className="mt-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#070e20] text-xs text-slate-600 dark:text-slate-300 leading-relaxed space-y-2.5">
+                  <p className="font-semibold text-[#102b5b] dark:text-white">
+                    طلب إعادة تعيين كلمة المرور
+                  </p>
+                  <p>
+                    أدخل رقمك الوظيفي (للموظفين يُرسل للرئيس المباشر، وللرئيس المباشر 100889 يُرسل كود
+                    التحقق لبريده الإلكتروني):
+                  </p>
+                  {!managerOtpStage ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={resetEmpNumber}
+                        onChange={(e) =>
+                          setResetEmpNumber(e.target.value.replace(/\D/g, '').slice(0, 20))
+                        }
+                        placeholder="الرقم الوظيفي (مثال: 1093540407)"
+                        className="flex-1 h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0e1b38] text-xs font-mono tabular-nums text-[#0f172a] dark:text-white outline-none focus:border-[#0070F3]"
+                      />
+                      <button
+                        type="button"
+                        disabled={resetSubmitting}
+                        onClick={handleForgotSubmit}
+                        className="h-10 px-3.5 rounded-lg bg-[#0070F3] hover:bg-[#005AD1] text-white text-xs font-semibold disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        {resetSubmitting ? 'جاري الإرسال...' : 'إرسال الطلب'}
+                      </button>
+                    </div>
+                  ) : (
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
@@ -447,7 +373,7 @@ export const LoginScreen: React.FC = () => {
                           setManagerOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))
                         }
                         placeholder="أدخل كود التحقق (6 أرقام)"
-                        className="flex-1 h-10 px-3 rounded-lg border border-[#d3dfef] dark:border-[#385276] bg-white dark:bg-[#10264a] text-xs font-mono tabular-nums text-[#102b5b] dark:text-white outline-none focus:border-[#5d94e8]"
+                        className="flex-1 h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0e1b38] text-xs font-mono tabular-nums text-[#0f172a] dark:text-white outline-none focus:border-[#0070F3]"
                       />
                       <button
                         type="button"
@@ -458,42 +384,108 @@ export const LoginScreen: React.FC = () => {
                         {resetSubmitting ? 'جاري التحقق...' : 'تأكيد وإرسال كلمة السر'}
                       </button>
                     </div>
-                  </div>
-                )}
-                {resetErrorMsg && (
-                  <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                    {resetErrorMsg}
-                  </p>
-                )}
-                {resetSentMsg && (
-                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                    {resetSentMsg}
-                  </p>
-                )}
-              </div>
-            )}
+                  )}
+                  {resetErrorMsg && (
+                    <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      {resetErrorMsg}
+                    </p>
+                  )}
+                  {resetSentMsg && (
+                    <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      {resetSentMsg}
+                    </p>
+                  )}
+                </div>
+              )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full h-[54px] rounded-[14px] text-white text-base font-bold shadow-[0_9px_18px_rgba(23,104,223,0.18)] hover:-translate-y-0.5 hover:brightness-105 disabled:opacity-60 transition-all flex items-center justify-center gap-2"
-              style={{ background: 'linear-gradient(100deg, #1768df, #2877ec)' }}
-            >
-              <span>{submitting ? 'جاري التحقق من البيانات...' : 'تسجيل الدخول'}</span>
-              {!submitting && <ArrowLeft className="w-4 h-4" />}
-            </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="mt-7 flex w-full items-center justify-center gap-3 rounded-xl bg-[#0070F3] hover:bg-[#005AD1] py-3.5 font-bold text-white shadow-md transition disabled:opacity-60"
+              >
+                <span>{submitting ? 'جاري التحقق من البيانات...' : 'تسجيل الدخول'}</span>
+                {!submitting && <ArrowLeft className="w-5 h-5" />}
+              </button>
 
-            <p className="text-center text-xs text-[#8192ae] dark:text-[#a9bddb] leading-[1.8] mt-5">
-              للحسابات الجديدة: يُطلب تغيير كلمة المرور المؤقتة فور أول تسجيل دخول.
-            </p>
-          </form>
+              <p className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                للحسابات الجديدة، يُطلب تغيير كلمة المرور المؤقتة فور أول تسجيل دخول.
+              </p>
+            </form>
+          </div>
+
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0e1b38] px-6 sm:px-8 py-5">
+            <div className="text-base font-extrabold text-[#102b5b] dark:text-white">بوابة إجازاتي</div>
+            <div className="text-sm text-slate-500 dark:text-slate-400">
+              إدارة الإجازات والموافقات بوضوح وسهولة
+            </div>
+          </footer>
         </section>
 
-        {/* Footer */}
-        <footer className="border-t border-[#e4ebf5] dark:border-[#29436b]/60 pt-4 pb-0.5 text-center text-[11px] text-[#8192ae] dark:text-[#a9bddb]">
-          جميع الحقوق محفوظة © الشركة السعودية للطاقة · بوابة إجازاتي
-        </footer>
-      </main>
+        {/* Brand side */}
+        <aside
+          dir="rtl"
+          className="relative hidden flex-col overflow-hidden px-5 py-8 text-white sm:flex lg:px-12 lg:py-10"
+          style={{
+            background: 'linear-gradient(170deg, #163a7a, #0b204d)',
+          }}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(60% 50% at 90% 10%, rgba(45, 212, 191, 0.24), transparent 70%), radial-gradient(50% 40% at 10% 60%, rgba(59, 130, 246, 0.2), transparent 70%)',
+            }}
+          />
+
+          <div className="relative flex items-center gap-3">
+            <LogoDots size={56} />
+            <div>
+              <div className="text-sm font-extrabold lg:text-xl">الشركة السعودية للطاقة</div>
+              <div className="text-right text-xs lg:text-lg text-slate-200">
+                قسم استلام الاصول
+              </div>
+            </div>
+          </div>
+
+          <div className="relative mt-10 text-center lg:mt-16">
+            <div className="text-xs text-[#2dd4bf] lg:text-base">منظومة الإجازات الرقمية</div>
+            <h2 className="mt-6 text-3xl font-extrabold leading-tight lg:text-5xl">وقتك مهم..</h2>
+            <h2 className="text-4xl font-extrabold leading-tight text-[#2dd4bf] lg:text-6xl">
+              وإجازتك أسهل
+            </h2>
+            <p className="mx-auto mt-6 max-w-sm text-sm leading-7 text-slate-200/90 lg:text-lg lg:leading-9">
+              خدمات إلكترونية متكاملة تختصر الإجراءات وتسهل متابعة الإجازات واعتمادها.
+            </p>
+          </div>
+
+          <div className="relative mx-auto mt-8 grid w-full max-w-xl grid-cols-3 divide-x divide-x-reverse divide-white/15 rounded-2xl border border-white/15 bg-white/5 py-5 backdrop-blur-sm lg:mt-12 lg:py-8">
+            {[
+              { icon: CalendarDays, v: '30', t: 'يوماً', d: 'رصيد الإجازة السنوي' },
+              { icon: Clock, v: '24/7', t: 'متاحة دائماً', d: 'تقديم ومتابعة الطلبات' },
+              { icon: ShieldCheck, v: '100%', t: 'رقمية', d: 'توثيق وتتبع الإجراءات' },
+            ].map(({ icon: I, v, t, d }) => (
+              <div key={v} className="flex flex-col items-center gap-2 px-1.5 text-center lg:px-3">
+                <I className="w-7 h-7 stroke-1 text-slate-200/85 lg:w-10 lg:h-10" />
+                <div className="text-xl font-extrabold text-[#2dd4bf] lg:text-3xl" dir="ltr">
+                  {v}
+                </div>
+                <div className="text-xs font-bold lg:text-lg">{t}</div>
+                <div className="hidden text-sm text-slate-200/80 lg:block">{d}</div>
+              </div>
+            ))}
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-40"
+            style={{
+              background:
+                'radial-gradient(120% 80% at 50% 120%, rgba(45, 212, 191, 0.55), transparent 60%)',
+            }}
+          />
+        </aside>
+      </div>
     </div>
   );
 };

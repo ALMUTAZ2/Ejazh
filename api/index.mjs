@@ -1,8 +1,12 @@
-import app from '../server.mjs';
+let cachedApp = null;
 
-export default function handler(req, res) {
+export default async function handler(req, res) {
   try {
-    return app(req, res);
+    if (!cachedApp) {
+      const mod = await import('../server.mjs');
+      cachedApp = mod.default;
+    }
+    return cachedApp(req, res);
   } catch (err) {
     console.error('Vercel API handler error:', err);
     res.statusCode = 500;
@@ -11,6 +15,7 @@ export default function handler(req, res) {
       JSON.stringify({
         ok: false,
         error: err instanceof Error ? err.message : String(err),
+        code: err?.code,
       })
     );
   }

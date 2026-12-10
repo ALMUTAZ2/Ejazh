@@ -1,17 +1,13 @@
 {
   "functions": {
-    "api/index.mjs": {
+    "api/index.cjs": {
       "includeFiles": "server.mjs"
     }
   },
   "rewrites": [
     {
-      "source": "/api/health",
-      "destination": "/api/health"
-    },
-    {
       "source": "/api/(.*)",
-      "destination": "/api/index"
+      "destination": "/api/index.cjs"
     },
     {
       "source": "/((?!api/).*)",

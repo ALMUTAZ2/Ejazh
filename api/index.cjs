@@ -1,6 +1,6 @@
 let cachedApp = null;
 
-export default async function handler(req, res) {
+module.exports = async (req, res) => {
   try {
     if (!cachedApp) {
       const mod = await import('../server.mjs');
@@ -19,4 +19,4 @@ export default async function handler(req, res) {
       })
     );
   }
-}
+};

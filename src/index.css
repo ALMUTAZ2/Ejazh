@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    /* Saudi Energy (se.com.sa) Official Visual Identity Tokens */
+    --se-midnight: #001F5E;
+    --se-midnight-deep: #001542;
+    --se-azure: #0070F3;
+    --se-azure-hover: #005AD1;
+    --se-energy-teal: #00B8A9;
+    --se-canvas: #F5F8FC;
+    --se-dark-canvas: #040C1E;
+    --se-dark-surface: #0A1736;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--se-canvas);
+    color: var(--se-midnight);
+  }
+
+  .dark body {
+    background-color: var(--se-dark-canvas);
+    color: #F1F5FB;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Signature Saudi Energy fluid spectrum accent bar */
+.se-flow-bar {
+  background: linear-gradient(270deg, #001F5E 0%, #0070F3 58%, #00B8A9 100%);
+}
+
+/* Custom clean scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(99, 118, 155, 0.35);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 112, 243, 0.55);
+}
+
+/* Print layout for clean executive PDF / print exports */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #001F5E !important;
+  }
+}

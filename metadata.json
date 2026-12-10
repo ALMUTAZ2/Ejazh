@@ -1,0 +1,6 @@
+{
+  "name": "بوابة إجازاتي | الشركة السعودية للطاقة",
+  "description": "منصة إجازاتي المؤسسية لإدارة إجازات وأرصدة وموافقات وتقارير موظفي الشركة السعودية للطاقة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

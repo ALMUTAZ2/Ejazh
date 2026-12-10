@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "server.mjs"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",

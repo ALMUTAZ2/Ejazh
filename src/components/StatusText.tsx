@@ -35,8 +35,8 @@ export const STATUS_META: Record<
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   employee: 'موظف',
-  manager: 'مدير مباشر',
-  admin: 'مسؤول النظام والمدير المباشر',
+  manager: 'الرئيس المباشر',
+  admin: 'الرئيس المباشر',
 };
 
 export const StatusLabel: React.FC<{ status: LeaveStatus }> = ({ status }) => {

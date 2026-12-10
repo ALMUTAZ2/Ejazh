@@ -1,8 +1,12 @@
+export const WORK_GROUPS = ['UDS', 'SAB', 'الفواتير'] as const;
+export type WorkGroup = (typeof WORK_GROUPS)[number];
+
 export interface SeedEmployeeSpec {
   id: string;
   employeeNumber: string;
   fullName: string;
   jobTitle: string;
+  workGroup: WorkGroup;
 }
 
 export const DEFAULT_DEPARTMENT_ID = 'dept-operations-01';
@@ -12,16 +16,16 @@ export const DIRECT_MANAGER_ADMIN = {
   id: DIRECT_MANAGER_ADMIN_ID,
   employeeNumber: '100889',
   fullName: 'المعتز ابوطالب',
-  jobTitle: 'المدير المباشر ومسؤول النظام',
+  jobTitle: 'رئيس قسم استلام الاصول',
   role: 'admin' as const,
 };
 
 export const INITIAL_DEPARTMENTS = [
   {
     id: DEFAULT_DEPARTMENT_ID,
-    nameAr: 'إدارة العمليات والتحكم الفني',
-    nameEn: 'Operations & Technical Control',
-    code: 'OPS-CTRL-01',
+    nameAr: 'استلام الاصول',
+    nameEn: 'Asset Receiving',
+    code: 'AST-RCV-01',
     managerEmployeeId: DIRECT_MANAGER_ADMIN_ID,
     isActive: true,
   },
@@ -32,15 +36,15 @@ export const INITIAL_DEPARTMENTS = [
  * reporting directly to Al-Moataz Abu Talib (100889).
  */
 export const INITIAL_NINE_EMPLOYEES: SeedEmployeeSpec[] = [
-  { id: 'emp-1077825980', employeeNumber: '1077825980', fullName: 'عبدالرحمن حمود آل عقيل', jobTitle: 'أخصائي عمليات أول' },
-  { id: 'emp-1102794680', employeeNumber: '1102794680', fullName: 'ريان احمد نمري', jobTitle: 'مهندس عمليات' },
-  { id: 'emp-1093540407', employeeNumber: '1093540407', fullName: 'أحمد ماجد صائغ', jobTitle: 'مهندس نظم طاقة' },
-  { id: 'emp-1087282826', employeeNumber: '1087282826', fullName: 'خالد علي الحازمي', jobTitle: 'فني تشغيل أول' },
-  { id: 'emp-1101833679', employeeNumber: '1101833679', fullName: 'إبراهيم علي حكمي', jobTitle: 'مهندس صيانة وقائية' },
-  { id: 'emp-1109735108', employeeNumber: '1109735108', fullName: 'خالد مجلي كريري', jobTitle: 'أخصائي سلامة تشغيلية' },
-  { id: 'emp-1107106401', employeeNumber: '1107106401', fullName: 'علي احمد الغريب', jobTitle: 'محلل بيانات تشغيل' },
-  { id: 'emp-1091959393', employeeNumber: '1091959393', fullName: 'محمد احمد مسلماني', jobTitle: 'مهندس جودة واعتمادية' },
-  { id: 'emp-1079857098', employeeNumber: '1079857098', fullName: 'عبدالعزيز هاشم صيقل', jobTitle: 'منسق عمليات فنية' },
+  { id: 'emp-1077825980', employeeNumber: '1077825980', fullName: 'عبدالرحمن حمود آل عقيل', jobTitle: 'أخصائي عمليات أول', workGroup: 'SAB' },
+  { id: 'emp-1102794680', employeeNumber: '1102794680', fullName: 'ريان احمد نمري', jobTitle: 'مهندس عمليات', workGroup: 'UDS' },
+  { id: 'emp-1093540407', employeeNumber: '1093540407', fullName: 'أحمد ماجد صائغ', jobTitle: 'مهندس نظم طاقة', workGroup: 'UDS' },
+  { id: 'emp-1087282826', employeeNumber: '1087282826', fullName: 'خالد علي الحازمي', jobTitle: 'فني تشغيل أول', workGroup: 'UDS' },
+  { id: 'emp-1101833679', employeeNumber: '1101833679', fullName: 'إبراهيم علي حكمي', jobTitle: 'مهندس صيانة وقائية', workGroup: 'SAB' },
+  { id: 'emp-1109735108', employeeNumber: '1109735108', fullName: 'خالد مجلي كريري', jobTitle: 'أخصائي سلامة تشغيلية', workGroup: 'SAB' },
+  { id: 'emp-1107106401', employeeNumber: '1107106401', fullName: 'علي احمد الغريب', jobTitle: 'محلل بيانات تشغيل', workGroup: 'SAB' },
+  { id: 'emp-1091959393', employeeNumber: '1091959393', fullName: 'محمد احمد مسلماني', jobTitle: 'مهندس جودة واعتمادية', workGroup: 'الفواتير' },
+  { id: 'emp-1079857098', employeeNumber: '1079857098', fullName: 'عبدالعزيز هاشم صيقل', jobTitle: 'منسق عمليات فنية', workGroup: 'الفواتير' },
 ];
 
 export const INITIAL_LEAVE_TYPES = [

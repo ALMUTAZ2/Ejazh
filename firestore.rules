@@ -27,8 +27,10 @@ service cloud.firestore {
 
     function isBootstrappedAdmin() {
       return isSignedIn()
-        && request.auth.token.email == 'motazz2020@gmail.com'
-        && request.auth.token.email_verified == true;
+        && (
+          (request.auth.token.email == 'motazz2020@gmail.com' && request.auth.token.email_verified == true)
+          || request.auth.token.email == 'emp.100889@ejazati.sec.sa'
+        );
     }
 
     function hasMapping() {
@@ -44,7 +46,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (hasMapping() && getMapping().isActive == true && getMapping().role == 'admin');
+      return isBootstrappedAdmin() || (hasMapping() && getMapping().isActive == true && (getMapping().role == 'admin' || getMapping().role == 'manager'));
     }
 
     function isManager() {
@@ -82,7 +84,7 @@ service cloud.firestore {
           'role', 'isActive', 'mustChangePassword', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'employeeNumber', 'fullName', 'departmentId', 'jobTitle', 'managerId',
+          'employeeNumber', 'fullName', 'departmentId', 'jobTitle', 'workGroup', 'managerId',
           'role', 'hireDate', 'authUid', 'email', 'phone', 'profileUpdateRequest',
           'isActive', 'mustChangePassword', 'createdAt', 'updatedAt'
         ])
@@ -90,6 +92,7 @@ service cloud.firestore {
         && data.fullName is string && data.fullName.size() >= 3 && data.fullName.size() <= 120
         && data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 128
         && data.jobTitle is string && data.jobTitle.size() >= 2 && data.jobTitle.size() <= 120
+        && isOptionalString(data, 'workGroup', 60)
         && data.managerId is string && data.managerId.size() <= 128
         && data.role in ['employee', 'manager', 'admin']
         && isOptionalString(data, 'hireDate', 20)
@@ -550,6 +553,27 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isAdmin();
       allow delete: if false;
+    }
+
+    // 11. passwordResetRequests (Employee forgot-password requests -> Direct Manager)
+    match /passwordResetRequests/{reqId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(reqId)
+        && incoming().keys().hasAll(['employeeNumber', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['employeeNumber', 'note', 'status', 'createdAt', 'updatedAt'])
+        && incoming().employeeNumber is string
+        && incoming().employeeNumber.size() >= 4 && incoming().employeeNumber.size() <= 20
+        && incoming().employeeNumber.matches('^[0-9]+$')
+        && isOptionalString(incoming(), 'note', 300)
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(reqId)
+        && incoming().employeeNumber == existing().employeeNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['pending', 'completed', 'dismissed'];
+      allow delete: if isAdmin() && isValidId(reqId);
     }
   }
 }

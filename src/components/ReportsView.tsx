@@ -91,7 +91,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }, [requests, employeeFilter, fromDate, toDate]);
 
   const deptName = (deptId: string) =>
-    departments.find((d) => d.id === deptId)?.nameAr ?? 'إدارة العمليات';
+    departments.find((d) => d.id === deptId)?.nameAr ?? 'استلام الاصول';
 
   const reportData = useMemo((): {
     columns: string[];
@@ -103,6 +103,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
     switch (reportKind) {
       case 'all_balances': {
+        const sumApprovedByType = (empId: string, typeId: string, fallbackName: string) =>
+          scopedRequests
+            .filter(
+              (r) =>
+                r.employeeId === empId &&
+                r.status === 'approved' &&
+                (r.leaveTypeId === typeId || r.leaveTypeName.includes(fallbackName))
+            )
+            .reduce((sum, r) => sum + (r.totalCalendarDays || 0), 0);
+
         const rows = scopedEmployees.map((emp) => {
           const b = getBal(emp.id);
           const total = (b?.annualEntitlement ?? 0) + (b?.carriedOverDays ?? 0);
@@ -111,13 +121,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             'اسم الموظف': emp.fullName,
             'القسم': deptName(emp.departmentId),
             'الرصيد السنوي': total,
-            'المستخدم': b?.usedDays ?? 0,
+            'المستخدم (سنوية)': b?.usedDays ?? 0,
             'المعلق': b?.pendingDays ?? 0,
             'المتبقي': b?.remainingDays ?? 0,
+            'مرضية': sumApprovedByType(emp.id, 'lt-sick', 'مرضية'),
+            'اضطرارية': sumApprovedByType(emp.id, 'lt-emergency', 'اضطرارية'),
+            'زواج': sumApprovedByType(emp.id, 'lt-marriage', 'زواج'),
+            'وفاة': sumApprovedByType(emp.id, 'lt-bereavement', 'وفاة'),
+            'حج': sumApprovedByType(emp.id, 'lt-hajj', 'حج'),
           };
         });
         return {
-          columns: ['الرقم الوظيفي', 'اسم الموظف', 'القسم', 'الرصيد السنوي', 'المستخدم', 'المعلق', 'المتبقي'],
+          columns: [
+            'الرقم الوظيفي',
+            'اسم الموظف',
+            'القسم',
+            'الرصيد السنوي',
+            'المستخدم (سنوية)',
+            'المعلق',
+            'المتبقي',
+            'مرضية',
+            'اضطرارية',
+            'زواج',
+            'وفاة',
+            'حج',
+          ],
           rows,
           chartData: rows.map((r) => ({ label: String(r['اسم الموظف']).split(' ')[0], value: Number(r['المتبقي']) })),
         };

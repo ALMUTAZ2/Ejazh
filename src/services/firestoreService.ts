@@ -14,10 +14,12 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updatePassword } from 'firebase/auth';
+import { httpsCallable } from 'firebase/functions';
 import {
   db,
   auth,
+  functions,
   BOOTSTRAPPED_ADMIN_EMAIL,
   getSecondaryAuth,
   employeeNumberToAuthEmail,
@@ -333,11 +335,12 @@ export async function seedInitialDatabase(actor: ActorMeta): Promise<SeedDatabas
       });
     }
 
-    // Link current bootstrapped Google Admin UID -> emp-100889 so Admin sees their full Direct Manager & Admin profile immediately
-    if (
-      auth.currentUser?.email === BOOTSTRAPPED_ADMIN_EMAIL &&
-      auth.currentUser?.emailVerified
-    ) {
+    // Link current Direct Manager UID (Google or 100889) -> emp-100889
+    const isDirectManagerCurrentUser =
+      (auth.currentUser?.email === BOOTSTRAPPED_ADMIN_EMAIL && auth.currentUser?.emailVerified) ||
+      auth.currentUser?.email === employeeNumberToAuthEmail(DIRECT_MANAGER_ADMIN.employeeNumber);
+
+    if (auth.currentUser && isDirectManagerCurrentUser) {
       batch.set(doc(db, 'userMappings', auth.currentUser.uid), {
         employeeId: DIRECT_MANAGER_ADMIN_ID,
         employeeNumber: DIRECT_MANAGER_ADMIN.employeeNumber,
@@ -356,8 +359,9 @@ export async function seedInitialDatabase(actor: ActorMeta): Promise<SeedDatabas
       const empPayload = {
         employeeNumber: emp.employeeNumber,
         fullName: emp.fullName,
-        departmentId: existingEmp?.departmentId || DEFAULT_DEPARTMENT_ID,
+        departmentId: DEFAULT_DEPARTMENT_ID,
         jobTitle: existingEmp?.jobTitle || emp.jobTitle,
+        workGroup: existingEmp?.workGroup || emp.workGroup,
         managerId: DIRECT_MANAGER_ADMIN_ID,
         role: (existingEmp?.role || 'employee') as UserRole,
         hireDate: existingEmp?.hireDate || '2024-01-01',
@@ -382,7 +386,7 @@ export async function seedInitialDatabase(actor: ActorMeta): Promise<SeedDatabas
         batch.set(doc(db, 'userMappings', existingEmp.authUid), {
           employeeId: emp.id,
           employeeNumber: emp.employeeNumber,
-          departmentId: existingEmp.departmentId || DEFAULT_DEPARTMENT_ID,
+          departmentId: DEFAULT_DEPARTMENT_ID,
           managerId: DIRECT_MANAGER_ADMIN_ID,
           role: existingEmp.role || 'employee',
           isActive: existingEmp.isActive,
@@ -471,7 +475,7 @@ export async function seedInitialDatabase(actor: ActorMeta): Promise<SeedDatabas
       action: 'seed_database',
       targetCollection: 'employees',
       targetId: 'initial-10-with-manager',
-      summary: `تهيئة/تحديث قاعدة البيانات: اعتماد المعتز ابوطالب (100889) كمدير مباشر ومسؤول للنظام وربط الموظفين التسعة لعام ${activeYear}`,
+      summary: `تهيئة/تحديث قاعدة البيانات: اعتماد المعتز ابوطالب (100889) رئيس قسم استلام الاصول كرئيس مباشر وربط الموظفين التسعة في قسم استلام الاصول لعام ${activeYear}`,
       previousValue: existingEmployeesMap.size > 0 ? `existing:${existingEmployeesMap.size}` : 'empty',
       newValue: `employees: 10 (manager: 100889 + 9 staff), authProvisioned: ${authProvisioned}`,
     });
@@ -533,6 +537,7 @@ export async function createEmployee(
     fullName: string;
     departmentId: string;
     jobTitle: string;
+    workGroup?: string;
     managerId: string;
     role: UserRole;
     hireDate?: string;
@@ -561,6 +566,7 @@ export async function createEmployee(
       fullName: sanitizeString(data.fullName, 120),
       departmentId: sanitizeString(data.departmentId || DEFAULT_DEPARTMENT_ID, 128),
       jobTitle: sanitizeString(data.jobTitle || 'موظف', 120),
+      workGroup: sanitizeString(data.workGroup || '', 60),
       managerId: sanitizeString(data.managerId || '', 128),
       role: data.role,
       hireDate: sanitizeString(data.hireDate || '', 20),
@@ -628,6 +634,7 @@ export async function updateEmployeeRecord(
     fullName: string;
     departmentId: string;
     jobTitle: string;
+    workGroup?: string;
     managerId: string;
     role: UserRole;
     hireDate?: string;
@@ -650,6 +657,7 @@ export async function updateEmployeeRecord(
       fullName: sanitizeString(updates.fullName, 120),
       departmentId: sanitizeString(updates.departmentId, 128),
       jobTitle: sanitizeString(updates.jobTitle, 120),
+      workGroup: sanitizeString(updates.workGroup ?? existing.workGroup ?? '', 60),
       managerId: sanitizeString(updates.managerId, 128),
       role: updates.role,
       hireDate: sanitizeString(updates.hireDate ?? existing.hireDate ?? '', 20),
@@ -767,20 +775,97 @@ export async function updateEmployeeBalance(
 
 /**
  * Admin marks an employee account for mandatory password reset on next login + logs audit trail.
+ * Also attempts to set the Firebase Auth password to DEFAULT_TEMP_PASSWORD ('123456') if the account
+ * currently uses the legacy '1234' or current '123456' temporary password.
  */
-export async function adminFlagPasswordReset(employee: Employee, actor: ActorMeta): Promise<void> {
+export async function adminFlagPasswordReset(
+  employee: Employee,
+  actor: ActorMeta,
+  newPassword: string = DEFAULT_TEMP_PASSWORD,
+  resetRequestId?: string
+): Promise<{ passwordUpdatedToDefault: boolean }> {
   const path = `employees/${employee.id}`;
+  const targetTempPassword = newPassword.trim() || DEFAULT_TEMP_PASSWORD;
+  let passwordUpdatedToDefault = false;
+  let handledByServer = false;
   try {
-    await updateDoc(doc(db, 'employees', employee.id), {
-      mustChangePassword: true,
-      updatedAt: serverTimestamp(),
-    });
+    // 1. Primary path: local/hosted Express Admin API (/api/admin/reset-password)
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (idToken) {
+        const resp = await fetch('/api/admin/reset-password', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            employeeId: employee.id,
+            newPassword: targetTempPassword,
+            requestId: resetRequestId,
+          }),
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as { ok?: boolean };
+          if (data?.ok) {
+            passwordUpdatedToDefault = true;
+            handledByServer = true;
+          }
+        }
+      }
+    } catch {
+      // Local/hosted Admin API not running — try Cloud Function fallback
+    }
+
+    // 2. Fallback: Cloud Function (if deployed on Blaze)
+    if (!passwordUpdatedToDefault) {
+      try {
+        const resetFn = httpsCallable<{ employeeId: string; newPassword: string }, { ok: boolean }>(
+          functions,
+          'adminResetEmployeePassword'
+        );
+        const result = await resetFn({ employeeId: employee.id, newPassword: targetTempPassword });
+        if (result.data?.ok) {
+          passwordUpdatedToDefault = true;
+        }
+      } catch {
+        // Cloud Function not deployed yet or unreachable — fall back to client-side check for known temp passwords
+      }
+    }
+
+    // 2. Fallback: client-side update if current password is a known temporary password ('1234' or '123456')
+    if (!passwordUpdatedToDefault && employee.authUid) {
+      const secondaryAuth = getSecondaryAuth();
+      const email = employeeNumberToAuthEmail(employee.employeeNumber);
+      for (const candidate of ['1234', '123456', DEFAULT_TEMP_PASSWORD]) {
+        try {
+          const derivedCandidate = await deriveAuthPassword(employee.employeeNumber, candidate);
+          const cred = await signInWithEmailAndPassword(secondaryAuth, email, derivedCandidate);
+          const newDerived = await deriveAuthPassword(employee.employeeNumber, targetTempPassword);
+          await updatePassword(cred.user, newDerived);
+          await signOut(secondaryAuth);
+          passwordUpdatedToDefault = true;
+          break;
+        } catch {
+          // User already changed to a custom password; client SDK cannot overwrite without Admin SDK
+        }
+      }
+    }
+
+    if (!handledByServer) {
+      await updateDoc(doc(db, 'employees', employee.id), {
+        mustChangePassword: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     await createNotification({
       recipientEmployeeId: employee.id,
       recipientAuthUid: employee.authUid,
       title: 'طلب إعادة تعيين كلمة المرور',
-      message: 'قام مسؤول النظام بتفعيل إلزامية تغيير كلمة المرور لحسابك عند الدخول القادم.',
+      message: passwordUpdatedToDefault
+        ? `قام الرئيس المباشر بتعيين كلمة المرور المؤقتة إلى (${targetTempPassword})، ويُرجى تغييرها عند الدخول القادم.`
+        : 'قام الرئيس المباشر بتفعيل إلزامية تغيير كلمة المرور لحسابك عند الدخول القادم.',
       type: 'system',
     });
 
@@ -789,13 +874,88 @@ export async function adminFlagPasswordReset(employee: Employee, actor: ActorMet
       action: 'reset_password',
       targetCollection: 'employees',
       targetId: employee.id,
-      summary: `إعادة تفعيل تغيير كلمة المرور للموظف ${employee.fullName} (${employee.employeeNumber})`,
+      summary: passwordUpdatedToDefault
+        ? `تعيين كلمة المرور المؤقتة إلى ${targetTempPassword} وإلزام التغيير للموظف ${employee.fullName} (${employee.employeeNumber})`
+        : `إعادة تفعيل تغيير كلمة المرور للموظف ${employee.fullName} (${employee.employeeNumber})`,
       previousValue: `mustChangePassword=${employee.mustChangePassword}`,
-      newValue: 'mustChangePassword=true',
+      newValue: passwordUpdatedToDefault
+        ? `mustChangePassword=true; tempPassword=${targetTempPassword}`
+        : 'mustChangePassword=true',
     });
+
+    return { passwordUpdatedToDefault };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+/**
+ * Unauthenticated employee submits a forgot-password request on the LoginScreen -> routed to Direct Manager.
+ */
+export async function submitForgotPasswordRequest(
+  employeeNumber: string,
+  note: string = ''
+): Promise<void> {
+  const cleaned = employeeNumber.trim().replace(/\s+/g, '');
+  if (!/^\d{4,20}$/.test(cleaned)) {
+    throw new Error('يرجى إدخال رقم وظيفي صحيح مكوّن من أرقام فقط.');
+  }
+  const reqId = genSafeId('pwd');
+  const path = `passwordResetRequests/${reqId}`;
+  try {
+    try {
+      const resp = await fetch('/api/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ employeeNumber: cleaned, note: sanitizeString(note, 300) }),
+      });
+      if (resp.ok) return;
+    } catch {
+      // Fallback to direct Firestore write when rules are published
+    }
+
+    await setDoc(doc(db, 'passwordResetRequests', reqId), {
+      employeeNumber: cleaned,
+      note: sanitizeString(note, 300),
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+/**
+ * Direct Manager resolves a forgot-password request by setting a new temporary password and marking completed.
+ */
+export async function resolvePasswordResetRequest(params: {
+  requestId: string;
+  employee: Employee;
+  newPassword: string;
+  actor: ActorMeta;
+}): Promise<{ passwordUpdatedToDefault: boolean }> {
+  const { requestId, employee, newPassword, actor } = params;
+  const cleanedPwd = newPassword.trim();
+  if (cleanedPwd.length < 4) {
+    throw new Error('كلمة المرور الجديدة يجب أن تكون 4 أرقام أو أحرف على الأقل.');
+  }
+  const res = await adminFlagPasswordReset(employee, actor, cleanedPwd, requestId);
+  if (!res.passwordUpdatedToDefault) {
+    await updateDoc(doc(db, 'passwordResetRequests', requestId), {
+      status: 'completed',
+      resolvedBy: actor.name,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return res;
+}
+
+export async function dismissPasswordResetRequest(requestId: string): Promise<void> {
+  await updateDoc(doc(db, 'passwordResetRequests', requestId), {
+    status: 'dismissed',
+    updatedAt: serverTimestamp(),
+  });
 }
 
 /**
@@ -847,6 +1007,7 @@ export async function submitLeaveRequest(params: {
   holidays: Holiday[];
   settings: SystemSettings;
   existingRequests: LeaveRequest[];
+  groupRequests?: LeaveRequest[];
   actor: ActorMeta;
 }): Promise<{ requestId: string; requestNumber: string }> {
   const {
@@ -859,8 +1020,50 @@ export async function submitLeaveRequest(params: {
     holidays,
     settings,
     existingRequests,
+    groupRequests = [],
     actor,
   } = params;
+
+  const isManagerOverride = actor.role === 'admin' || actor.role === 'manager';
+
+  // Authoritative server-side group conflict check (enforced for regular employees; Direct Manager 100889 can override)
+  if (employee.workGroup && !isManagerOverride) {
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (idToken) {
+        const resp = await fetch('/api/leave/check-group-conflict', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            employeeId: employee.id,
+            startDate,
+            endDate,
+          }),
+        });
+        if (resp.ok) {
+          const check = (await resp.json()) as {
+            conflict?: boolean;
+            workGroup?: string;
+            employeeName?: string;
+            startDate?: string;
+            endDate?: string;
+          };
+          if (check.conflict) {
+            throw new Error(
+              `لا يمكن أخذ إجازة في نفس الوقت مع الموظف (${check.employeeName}) في مجموعة (${check.workGroup}) للفترة ${check.startDate} إلى ${check.endDate}.`
+            );
+          }
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('لا يمكن أخذ إجازة في نفس الوقت')) {
+        throw err;
+      }
+    }
+  }
 
   const year = Number(startDate.slice(0, 4));
   const balanceId = `${employee.id}_${year}`;
@@ -876,7 +1079,7 @@ export async function submitLeaveRequest(params: {
     await runTransaction(db, async (tx) => {
       const balSnap = await tx.get(balRef);
       if (!balSnap.exists()) {
-        throw new Error(`لا يوجد رصيد إجازات مسجل لعام ${year}. يرجى التواصل مع مسؤول النظام.`);
+        throw new Error(`لا يوجد رصيد إجازات مسجل لعام ${year}. يرجى التواصل مع الرئيس المباشر.`);
       }
       const balance = balSnap.data() as LeaveBalance;
 
@@ -888,6 +1091,10 @@ export async function submitLeaveRequest(params: {
         settings,
         currentRemainingBalance: balance.remainingDays,
         existingRequests,
+        workGroup: employee.workGroup,
+        groupRequests,
+        employeeId: employee.id,
+        allowGroupOverride: isManagerOverride,
       });
 
       if (!calc.valid) {
@@ -939,7 +1146,7 @@ export async function submitLeaveRequest(params: {
       }
     });
 
-    // Notify direct manager
+    // Notify direct manager (in-app + email to motazz2020@gmail.com)
     if (employee.managerId) {
       await createNotification({
         recipientEmployeeId: employee.managerId,
@@ -948,6 +1155,28 @@ export async function submitLeaveRequest(params: {
         type: 'request_submitted',
         relatedRequestId: requestId,
       });
+    }
+
+    if (!isManagerOverride) {
+      auth.currentUser?.getIdToken().then((idToken) => {
+        if (!idToken) return;
+        fetch('/api/notify/leave-submitted', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            employeeName: employee.fullName,
+            employeeNumber: employee.employeeNumber,
+            leaveTypeName: leaveType.nameAr,
+            startDate,
+            endDate,
+            totalCalendarDays: computedCalendar,
+            requestNumber,
+          }),
+        }).catch(() => {});
+      }).catch(() => {});
     }
 
     await writeAuditLog({
@@ -1097,8 +1326,19 @@ export async function decideLeaveRequest(params: {
       returned: 'request_returned',
     };
 
+    let recipientAuthUid: string | undefined;
+    try {
+      const empSnap = await getDoc(doc(db, 'employees', empIdForNotif));
+      if (empSnap.exists()) {
+        recipientAuthUid = (empSnap.data() as { authUid?: string })?.authUid || undefined;
+      }
+    } catch {
+      // Non-blocking lookup
+    }
+
     await createNotification({
       recipientEmployeeId: empIdForNotif,
+      recipientAuthUid,
       title: titleMap[decision],
       message: msgMap[decision],
       type: typeMap[decision],
@@ -1160,7 +1400,7 @@ export async function cancelLeaveRequest(params: {
         throw new Error('الطلب ملغى أو مرفوض بالفعل.');
       }
       if (reqData.status === 'approved' && !isAdminActor) {
-        throw new Error('إلغاء الإجازة المعتمدة واستعادة الرصيد يتطلب صلاحية مسؤول النظام.');
+        throw new Error('إلغاء الإجازة المعتمدة واستعادة الرصيد يتطلب صلاحية الرئيس المباشر.');
       }
 
       const balRef = doc(db, 'leaveBalances', `${reqData.employeeId}_${reqData.year}`);
@@ -1234,6 +1474,94 @@ export async function cancelLeaveRequest(params: {
 }
 
 /**
+ * Direct Manager / Admin permanently deletes an approved (or pending) leave request
+ * and atomically restores deductedDays (or releases pendingDays) on leaveBalances.
+ */
+export async function deleteLeaveRequestAdmin(params: {
+  requestId: string;
+  actor: ActorMeta;
+  reason?: string;
+}): Promise<{ restoredDays: number }> {
+  const { requestId, actor, reason = '' } = params;
+  const reqRef = doc(db, 'leaveRequests', requestId);
+
+  let empId = '';
+  let reqNumber = '';
+  let prevStatus = '';
+  let restoredDays = 0;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) {
+        throw new Error('طلب الإجازة غير موجود.');
+      }
+      const reqData = reqSnap.data() as LeaveRequest;
+      empId = reqData.employeeId;
+      reqNumber = reqData.requestNumber;
+      prevStatus = reqData.status;
+
+      const balRef = doc(db, 'leaveBalances', `${reqData.employeeId}_${reqData.year}`);
+      const balSnap = await tx.get(balRef);
+      if (balSnap.exists()) {
+        const balance = balSnap.data() as LeaveBalance;
+        if (reqData.status === 'pending' && reqData.deductedDays > 0) {
+          tx.update(balRef, {
+            usedDays: balance.usedDays,
+            pendingDays: Math.max(0, balance.pendingDays - reqData.deductedDays),
+            remainingDays: balance.remainingDays,
+            updatedAt: serverTimestamp(),
+          });
+        } else if (reqData.status === 'approved' && reqData.deductedDays > 0) {
+          const newUsed = Math.max(0, balance.usedDays - reqData.deductedDays);
+          const newRemaining = balance.annualEntitlement + balance.carriedOverDays - newUsed;
+          restoredDays = reqData.deductedDays;
+          tx.update(balRef, {
+            usedDays: newUsed,
+            pendingDays: balance.pendingDays,
+            remainingDays: newRemaining,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      tx.delete(reqRef);
+    });
+
+    if (empId) {
+      await createNotification({
+        recipientEmployeeId: empId,
+        title: `حذف إجازة معتمدة (${reqNumber})`,
+        message: `قام الرئيس المباشر بحذف الإجازة رقم ${reqNumber}${restoredDays > 0 ? ` وإعادة ${restoredDays} أيام إلى رصيدك` : ''}.${reason.trim() ? ` السبب: ${reason.trim()}` : ''}`,
+        type: 'request_cancelled',
+        relatedRequestId: requestId,
+      });
+    }
+
+    await writeAuditLog({
+      actor,
+      action: 'delete_leave',
+      targetCollection: 'leaveRequests',
+      targetId: requestId,
+      summary: `حذف الإجازة ${reqNumber}${restoredDays > 0 ? ` واستعادة ${restoredDays} أيام للرصيد` : ''}`,
+      previousValue: `status=${prevStatus}`,
+      newValue: `deleted=true, restoredDays=${restoredDays}${reason.trim() ? `, reason=${reason.trim()}` : ''}`,
+    });
+
+    return { restoredDays };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      !error.message.includes('Missing or insufficient permissions') &&
+      !error.message.includes('permission-denied')
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.DELETE, `leaveRequests/${requestId}`);
+  }
+}
+
+/**
  * Employee edits and resubmits a 'returned' leave request.
  */
 export async function resubmitReturnedRequest(params: {
@@ -1246,14 +1574,56 @@ export async function resubmitReturnedRequest(params: {
   holidays: Holiday[];
   settings: SystemSettings;
   existingRequests: LeaveRequest[];
+  groupRequests?: LeaveRequest[];
   actor: ActorMeta;
 }): Promise<void> {
-  const { request, leaveType, startDate, endDate, notes, attachmentName, holidays, settings, existingRequests, actor } = params;
+  const { request, leaveType, startDate, endDate, notes, attachmentName, holidays, settings, existingRequests, groupRequests = [], actor } = params;
+  const isManagerOverride = actor.role === 'admin' || actor.role === 'manager';
   const year = Number(startDate.slice(0, 4));
   const reqRef = doc(db, 'leaveRequests', request.id);
   const balRef = doc(db, 'leaveBalances', `${request.employeeId}_${year}`);
 
   try {
+    // Authoritative server-side group conflict check (enforced for regular employees only)
+    if (!isManagerOverride) {
+      try {
+        const idToken = await auth.currentUser?.getIdToken();
+        if (idToken) {
+          const resp = await fetch('/api/leave/check-group-conflict', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              employeeId: request.employeeId,
+              startDate,
+              endDate,
+              excludeRequestId: request.id,
+            }),
+          });
+          if (resp.ok) {
+            const check = (await resp.json()) as {
+              conflict?: boolean;
+              workGroup?: string;
+              employeeName?: string;
+              startDate?: string;
+              endDate?: string;
+            };
+            if (check.conflict) {
+              throw new Error(
+                `لا يمكن أخذ إجازة في نفس الوقت مع الموظف (${check.employeeName}) في مجموعة (${check.workGroup}) للفترة ${check.startDate} إلى ${check.endDate}.`
+              );
+            }
+          }
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('لا يمكن أخذ إجازة في نفس الوقت')) {
+          throw err;
+        }
+      }
+    }
+
     await runTransaction(db, async (tx) => {
       const reqSnap = await tx.get(reqRef);
       if (!reqSnap.exists()) throw new Error('الطلب غير موجود.');
@@ -1275,6 +1645,9 @@ export async function resubmitReturnedRequest(params: {
         currentRemainingBalance: balance.remainingDays,
         existingRequests,
         excludeRequestId: request.id,
+        groupRequests,
+        employeeId: request.employeeId,
+        allowGroupOverride: isManagerOverride,
       });
 
       if (!calc.valid) {
@@ -1634,12 +2007,13 @@ export async function fetchEmployeeByAuthUid(uid: string): Promise<Employee | nu
       const d = res.docs[0];
       return { id: d.id, ...(d.data() as Omit<Employee, 'id'>) };
     }
-    // Bootstrapped Google Admin fallback: link automatically to Direct Manager & Admin (100889) if seeded
-    if (
+    // Bootstrapped Admin fallback (Google or 100889): link automatically to Direct Manager & Head of Department (100889)
+    const isDirectManagerAuth =
       auth.currentUser?.uid === uid &&
-      auth.currentUser?.email === BOOTSTRAPPED_ADMIN_EMAIL &&
-      auth.currentUser?.emailVerified
-    ) {
+      ((auth.currentUser?.email === BOOTSTRAPPED_ADMIN_EMAIL && auth.currentUser?.emailVerified) ||
+        auth.currentUser?.email === employeeNumberToAuthEmail(DIRECT_MANAGER_ADMIN.employeeNumber));
+
+    if (isDirectManagerAuth) {
       const adminSnap = await getDoc(doc(db, 'employees', DIRECT_MANAGER_ADMIN_ID));
       if (adminSnap.exists()) {
         const empData = { id: adminSnap.id, ...(adminSnap.data() as Omit<Employee, 'id'>) };

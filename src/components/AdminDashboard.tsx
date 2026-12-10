@@ -22,6 +22,7 @@ import {
 } from 'recharts';
 import {
   AppSection,
+  Department,
   Employee,
   LeaveBalance,
   LeaveRequest,
@@ -34,8 +35,10 @@ import {
 } from '../services/firestoreService';
 import { firebaseConfig, parseFirestoreErrorMessage } from '../lib/firebase';
 import {
+  DEFAULT_DEPARTMENT_ID,
   DIRECT_MANAGER_ADMIN,
   DIRECT_MANAGER_ADMIN_ID,
+  INITIAL_DEPARTMENTS,
   INITIAL_NINE_EMPLOYEES,
 } from '../data/seedData';
 import { useAuth } from '../context/AuthContext';
@@ -43,6 +46,7 @@ import { useToast } from '../context/ToastContext';
 
 interface AdminDashboardProps {
   employees: Employee[];
+  departments: Department[];
   balances: LeaveBalance[];
   requests: LeaveRequest[];
   settings: SystemSettings;
@@ -52,6 +56,7 @@ interface AdminDashboardProps {
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   employees,
+  departments,
   balances,
   requests,
   settings,
@@ -76,22 +81,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const needsManagerSync = useMemo(() => {
     if (!directManagerAdmin) return true;
+    if (directManagerAdmin.jobTitle !== DIRECT_MANAGER_ADMIN.jobTitle) return true;
+    const defaultDept = departments.find((d) => d.id === DEFAULT_DEPARTMENT_ID);
+    if (!defaultDept || defaultDept.nameAr !== INITIAL_DEPARTMENTS[0].nameAr) return true;
     return INITIAL_NINE_EMPLOYEES.some((spec) => {
       const found = employees.find(
         (e) => e.id === spec.id || e.employeeNumber === spec.employeeNumber
       );
-      return !found || found.managerId !== DIRECT_MANAGER_ADMIN_ID;
+      return !found || found.managerId !== DIRECT_MANAGER_ADMIN_ID || found.departmentId !== DEFAULT_DEPARTMENT_ID;
     });
-  }, [directManagerAdmin, employees]);
+  }, [directManagerAdmin, departments, employees]);
+
+  const staffEmployees = useMemo(
+    () => employees.filter((e) => e.role === 'employee'),
+    [employees]
+  );
+
+  const staffIds = useMemo(
+    () => new Set(staffEmployees.map((e) => e.id)),
+    [staffEmployees]
+  );
 
   const activeYearBalances = useMemo(
-    () => balances.filter((b) => b.year === settings.activeYear),
-    [balances, settings.activeYear]
+    () => balances.filter((b) => b.year === settings.activeYear && staffIds.has(b.employeeId)),
+    [balances, settings.activeYear, staffIds]
   );
 
   const stats = useMemo(() => {
-    const totalEmployees = employees.length;
-    const activeAccounts = employees.filter((e) => e.isActive).length;
+    const totalEmployees = staffEmployees.length;
+    const activeAccounts = staffEmployees.filter((e) => e.isActive).length;
     const suspendedAccounts = totalEmployees - activeAccounts;
     const totalEntitlement = activeYearBalances.reduce(
       (sum, b) => sum + b.annualEntitlement + b.carriedOverDays,
@@ -102,7 +120,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const pendingReqs = requests.filter((r) => r.status === 'pending').length;
     const approvedReqs = requests.filter((r) => r.status === 'approved').length;
     const rejectedReqs = requests.filter((r) => r.status === 'rejected').length;
-    const missingAuthCount = employees.filter((e) => !e.authUid).length;
+    const missingAuthCount = staffEmployees.filter((e) => !e.authUid).length;
 
     return {
       totalEmployees,
@@ -116,10 +134,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       rejectedReqs,
       missingAuthCount,
     };
-  }, [employees, activeYearBalances, requests]);
+  }, [staffEmployees, activeYearBalances, requests]);
 
   const balanceChartData = useMemo(() => {
-    return employees.slice(0, 12).map((emp) => {
+    return staffEmployees.slice(0, 12).map((emp) => {
       const bal = activeYearBalances.find((b) => b.employeeId === emp.id);
       return {
         name: emp.fullName.split(' ').slice(0, 2).join(' '),
@@ -127,7 +145,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         remaining: bal?.remainingDays ?? 0,
       };
     });
-  }, [employees, activeYearBalances]);
+  }, [staffEmployees, activeYearBalances]);
 
   const handleSeedDatabase = async () => {
     setSeeding(true);
@@ -146,7 +164,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         showToast(
           'تمت تهيئة وتحديث قاعدة البيانات بنجاح',
           'success',
-          `تم اعتماد المعتز ابوطالب (100889) كمدير مباشر ومسؤول للنظام وربط الموظفين التسعة (حسابات مفعّلة جديدة: ${report.authProvisioned}).`
+          `تم اعتماد المعتز ابوطالب (100889) رئيس قسم استلام الاصول كرئيس مباشر وربط الموظفين التسعة في قسم استلام الاصول (حسابات مفعّلة جديدة: ${report.authProvisioned}).`
         );
       }
     } catch (err) {
@@ -200,7 +218,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             السعودية للطاقة · إدارة النظام والموارد البشرية
           </p>
           <h1 className="text-xl sm:text-2xl font-bold text-white mt-0.5">
-            لوحة مسؤول النظام والمدير المباشر
+            لوحة الرئيس المباشر — رئيس قسم استلام الاصول
           </h1>
           <p className="text-xs text-slate-200/90 mt-1">
             نظرة شاملة على موظفي القسم، والأرصدة السنوية، وسير الموافقات، وإعدادات المنصة.
@@ -236,13 +254,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span>
                 {employees.length === 0
                   ? 'تهيئة قاعدة البيانات الأولية (المعتز ابوطالب 100889 + الموظفون التسعة)'
-                  : 'تحديث الهيكل الإداري: اعتماد المعتز ابوطالب (100889) مديراً مباشراً ومسؤولاً للنظام'}
+                  : 'تحديث الهيكل الإداري: اعتماد المعتز ابوطالب (100889) رئيس قسم استلام الاصول'}
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
               {employees.length === 0
-                ? 'قاعدة بيانات Firestore متصلة وجاهزة. اضغط الزر لإضافة المدير المباشر ومسؤول النظام (المعتز ابوطالب — 100889) وجميع الموظفين التسعة مرتبطين به مباشرة مع رصيد 30 يوماً لعام 2026، وأنواع الإجازات، والعطلات الرسمية.'
-                : 'اضغط الزر لتحديث قاعدة البيانات دون التأثير على الأرصدة أو الطلبات القائمة: سيتم اعتماد المعتز ابوطالب (100889) كمدير مباشر ومسؤول للنظام، وإضافة وربط الموظفين التسعة تحت إدارته المباشرة.'}
+                ? 'قاعدة بيانات Firestore متصلة وجاهزة. اضغط الزر لإضافة الرئيس المباشر (المعتز ابوطالب — 100889، رئيس قسم استلام الاصول) وجميع الموظفين التسعة في قسم استلام الاصول مع رصيد 30 يوماً لعام 2026، وأنواع الإجازات، والعطلات الرسمية.'
+                : 'اضغط الزر لتحديث قاعدة البيانات دون التأثير على الأرصدة أو الطلبات القائمة: سيتم اعتماد المعتز ابوطالب (100889) رئيس قسم استلام الاصول كرئيس مباشر، وإضافة وربط الموظفين التسعة في قسم استلام الاصول تحت إدارته المباشرة.'}
             </p>
           </div>
           <button
@@ -407,7 +425,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
               )}
               <div>
-                <p className="font-semibold text-[#001F5E] dark:text-white">المدير المباشر ومسؤول النظام</p>
+                <p className="font-semibold text-[#001F5E] dark:text-white">الرئيس المباشر (رئيس قسم استلام الاصول)</p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5">
                   {directManagerAdmin
                     ? `${directManagerAdmin.fullName} (الرقم الوظيفي ${directManagerAdmin.employeeNumber}) — يتولى إدارة النظام واعتماد طلبات القسم.`

@@ -30,6 +30,7 @@ export interface Employee {
   fullName: string;
   departmentId: string;
   jobTitle: string;
+  workGroup?: string;
   managerId: string;
   role: UserRole;
   hireDate?: string;
@@ -182,6 +183,17 @@ export interface LeaveCalculationResult {
   exceedsBalance: boolean;
   hasOverlap: boolean;
   overlappingRequestNumber?: string;
+  groupConflictWarning?: string;
+}
+
+export interface PasswordResetRequest {
+  id: string;
+  employeeNumber: string;
+  note?: string;
+  status: 'pending' | 'completed' | 'dismissed';
+  resolvedBy?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
 }
 
 export type AppSection =

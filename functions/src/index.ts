@@ -2,22 +2,29 @@
  * Firebase Cloud Functions (Production Blaze Deployment Package)
  * بوابة إجازاتي | الشركة السعودية للطاقة
  *
- * Deploy with: firebase deploy --only functions
- * Requires Firebase Blaze plan & Firebase Admin SDK IAM permissions.
- *
- * Provides server-authoritative sensitive operations:
- * 1. adminCreateEmployeeAccount: Creates Firebase Auth user + employee doc + balance + userMapping
- * 2. adminResetEmployeePassword: Resets employee Auth password back to temporary "1234" & sets mustChangePassword=true
- * 3. approveLeaveRequestServer: Server-side atomic transaction validating balance, preventing double approval, and deducting balance
- * 4. scheduledAnnualRollover: Scheduled Jan 1 balance renewal per HR carry-over policy
+ * Deploy with:
+ *   cd functions && npm install && npm run build && cd ..
+ *   firebase deploy --only functions
  */
 
 import * as crypto from 'node:crypto';
-// Note: Install `firebase-functions` & `firebase-admin` inside /functions before deploying to Firebase Blaze.
-// This reference implementation is structured cleanly for direct `firebase deploy --only functions`.
+import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+
+initializeApp();
+
+const FIRESTORE_DATABASE_ID = 'ai-studio-57a52108-d9e2-42c7-93c3-d2654a58645a';
+const db = getFirestore(FIRESTORE_DATABASE_ID);
 
 export const CORPORATE_AUTH_DOMAIN_SUFFIX = '@ejazati.sec.sa';
-export const DEFAULT_TEMP_PASSWORD = '1234';
+export const DEFAULT_TEMP_PASSWORD = '112233';
+
+const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
+  'motazz2020@gmail.com',
+  'emp.100889@ejazati.sec.sa',
+]);
 
 export function deriveServerAuthPassword(employeeNumber: string, rawPassword: string): string {
   const cleanedEmp = employeeNumber.trim();
@@ -39,10 +46,101 @@ export interface CloudFunctionDeploymentManifest {
 export const FUNCTIONS_MANIFEST: CloudFunctionDeploymentManifest = {
   region: 'me-central1',
   runtime: 'nodejs22',
-  functions: [
-    'adminCreateEmployeeAccount',
-    'adminResetEmployeePassword',
-    'approveLeaveRequestServer',
-    'scheduledAnnualRollover',
-  ],
+  functions: ['adminResetEmployeePassword'],
 };
+
+/**
+ * Resets any employee's Firebase Auth password to DEFAULT_TEMP_PASSWORD ('123456')
+ * and flags mustChangePassword = true. Callable only by Direct Manager / Admin.
+ */
+export const adminResetEmployeePassword = onCall(
+  { region: 'me-central1', cors: true },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError('unauthenticated', 'يجب تسجيل الدخول لتنفيذ هذا الإجراء.');
+    }
+
+    const callerUid = request.auth.uid;
+    const callerEmail = (request.auth.token.email || '').toLowerCase();
+
+    let isAuthorized = BOOTSTRAPPED_ADMIN_EMAILS.has(callerEmail);
+    if (!isAuthorized) {
+      const mappingSnap = await db.collection('userMappings').doc(callerUid).get();
+      if (mappingSnap.exists) {
+        const data = mappingSnap.data();
+        if (data?.isActive === true && (data?.role === 'admin' || data?.role === 'manager')) {
+          isAuthorized = true;
+        }
+      }
+    }
+
+    if (!isAuthorized) {
+      throw new HttpsError(
+        'permission-denied',
+        'هذه العملية متاحة للرئيس المباشر فقط.'
+      );
+    }
+
+    const targetEmployeeId = String(request.data?.employeeId || '').trim();
+    if (!targetEmployeeId || !/^[a-zA-Z0-9_-]{1,128}$/.test(targetEmployeeId)) {
+      throw new HttpsError('invalid-argument', 'معرّف الموظف غير صالح.');
+    }
+
+    const requestedPassword = String(request.data?.newPassword || DEFAULT_TEMP_PASSWORD).trim();
+    if (requestedPassword.length < 4 || requestedPassword.length > 64) {
+      throw new HttpsError('invalid-argument', 'كلمة المرور يجب أن تكون 4 أرقام/أحرف على الأقل.');
+    }
+
+    const empRef = db.collection('employees').doc(targetEmployeeId);
+    const empSnap = await empRef.get();
+    if (!empSnap.exists) {
+      throw new HttpsError('not-found', 'ملف الموظف غير موجود.');
+    }
+
+    const emp = empSnap.data() as {
+      employeeNumber?: string;
+      authUid?: string;
+      fullName?: string;
+    };
+
+    const employeeNumber = String(emp.employeeNumber || '').trim();
+    if (!employeeNumber) {
+      throw new HttpsError('failed-precondition', 'الرقم الوظيفي للموظف غير مسجل.');
+    }
+
+    const auth = getAuth();
+    const derivedPassword = deriveServerAuthPassword(employeeNumber, requestedPassword);
+    const corporateEmail = employeeNumberToCorporateEmail(employeeNumber);
+
+    let targetUid = String(emp.authUid || '').trim();
+    if (targetUid) {
+      await auth.updateUser(targetUid, { password: derivedPassword });
+    } else {
+      try {
+        const userRecord = await auth.getUserByEmail(corporateEmail);
+        targetUid = userRecord.uid;
+        await auth.updateUser(targetUid, { password: derivedPassword });
+      } catch {
+        const created = await auth.createUser({
+          email: corporateEmail,
+          password: derivedPassword,
+          displayName: emp.fullName || employeeNumber,
+        });
+        targetUid = created.uid;
+      }
+    }
+
+    await empRef.update({
+      authUid: targetUid,
+      mustChangePassword: true,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    return {
+      ok: true,
+      employeeId: targetEmployeeId,
+      employeeNumber,
+      tempPassword: requestedPassword,
+    };
+  }
+);

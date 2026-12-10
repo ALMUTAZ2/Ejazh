@@ -97,20 +97,21 @@ function simulateCancelApproved(
 
 function validateNewPassword(currentPwd: string, newPwd: string): { ok: boolean; error?: string } {
   const cleaned = newPwd.trim();
-  if (cleaned === '1234') return { ok: false, error: 'DEFAULT_PASSWORD_DISALLOWED' };
-  if (cleaned.length < 6) return { ok: false, error: 'TOO_SHORT' };
-  if (!/^[A-Za-z0-9!@#$%^&*._\-+]+$/.test(cleaned)) return { ok: false, error: 'INVALID_CHARS' };
+  if (cleaned === '112233') return { ok: false, error: 'DEFAULT_PASSWORD_DISALLOWED' };
+  if (!/^\d{4,10}$/.test(cleaned)) return { ok: false, error: 'INVALID_FORMAT' };
   if (currentPwd === cleaned) return { ok: false, error: 'SAME_AS_OLD' };
   return { ok: true };
 }
 
 describe('بوابة إجازاتي — الاختبارات الشاملة (18 حالة اختبار إلزامية)', () => {
   // 1 & 2: Valid & invalid login identifier & seed verification
-  it('1-2. التحقق من المدير المباشر ومسؤول النظام (100889) والموظفين التسعة وصحة الرقم الوظيفي', () => {
+  it('1-2. التحقق من الرئيس المباشر (100889) وقسم استلام الاصول والموظفين التسعة وصحة الرقم الوظيفي', () => {
     expect(DIRECT_MANAGER_ADMIN.id).toBe(DIRECT_MANAGER_ADMIN_ID);
     expect(DIRECT_MANAGER_ADMIN.employeeNumber).toBe('100889');
     expect(DIRECT_MANAGER_ADMIN.fullName).toBe('المعتز ابوطالب');
+    expect(DIRECT_MANAGER_ADMIN.jobTitle).toBe('رئيس قسم استلام الاصول');
     expect(DIRECT_MANAGER_ADMIN.role).toBe('admin');
+    expect(INITIAL_DEPARTMENTS[0].nameAr).toBe('استلام الاصول');
     expect(INITIAL_DEPARTMENTS[0].managerEmployeeId).toBe(DIRECT_MANAGER_ADMIN_ID);
 
     expect(INITIAL_NINE_EMPLOYEES).toHaveLength(9);
@@ -123,12 +124,14 @@ describe('بوابة إجازاتي — الاختبارات الشاملة (18 
     expect(/^\d{4,20}$/.test('abc123')).toBe(false);
   });
 
-  // 3 & 4: Forced first password change & password policy (supports 10-digit numeric passwords)
-  it('3-4. إجبار تغيير كلمة المرور أول مرة ومنع 1234 مع قبول كلمة مرور من 10 أرقام فقط', () => {
-    expect(validateNewPassword('1234', '1234').ok).toBe(false);
-    expect(validateNewPassword('1234', '12345').ok).toBe(false);
-    expect(validateNewPassword('1234', '1234567890').ok).toBe(true);
-    expect(validateNewPassword('1234', 'SecEnergy2026').ok).toBe(true);
+  // 3 & 4: Forced first password change & password policy (4 to 10 digits only)
+  it('3-4. إجبار تغيير كلمة المرور أول مرة وقبول أرقام فقط من 4 إلى 10 أرقام', () => {
+    expect(validateNewPassword('112233', '112233').ok).toBe(false);
+    expect(validateNewPassword('112233', '123').ok).toBe(false);
+    expect(validateNewPassword('112233', '12345678901').ok).toBe(false);
+    expect(validateNewPassword('112233', 'abc123').ok).toBe(false);
+    expect(validateNewPassword('112233', '4455').ok).toBe(true);
+    expect(validateNewPassword('112233', '1234567890').ok).toBe(true);
   });
 
   // 5: Valid annual leave (Sun to next Sun = 8 calendar days -> 30 - 8 = 22)
@@ -369,5 +372,87 @@ describe('بوابة إجازاتي — الاختبارات الشاملة (18 
 
     // Second concurrent approval now sees remainingDays = 3 < 7 and MUST fail atomically
     expect(() => simulateApprove(req2, afterFirst.bal, 'mgr-1', false)).toThrow('INSUFFICIENT_BALANCE');
+  });
+
+  // 19: Same workGroup leave conflict prevention (UDS / SAB / الفواتير)
+  it('19. منع تعارض الإجازات داخل نفس المجموعة (UDS / SAB / الفواتير) والسماح بين المجموعات المختلفة', () => {
+    const udsPeers = INITIAL_NINE_EMPLOYEES.filter((e) => e.workGroup === 'UDS');
+    const sabPeers = INITIAL_NINE_EMPLOYEES.filter((e) => e.workGroup === 'SAB');
+    const billingPeers = INITIAL_NINE_EMPLOYEES.filter((e) => e.workGroup === 'الفواتير');
+    expect(udsPeers).toHaveLength(3);
+    expect(sabPeers).toHaveLength(4);
+    expect(billingPeers).toHaveLength(2);
+
+    const udsPeerReq: LeaveRequest[] = [
+      {
+        id: 'req-uds-1',
+        requestNumber: 'LR-2026-2001',
+        employeeId: 'emp-1093540407',
+        employeeNumber: '1093540407',
+        employeeName: 'أحمد ماجد صائغ',
+        departmentId: 'dept-operations-01',
+        managerId: 'emp-100889',
+        leaveTypeId: 'lt-annual',
+        leaveTypeName: 'إجازة سنوية',
+        year: 2026,
+        startDate: '2026-08-10',
+        endDate: '2026-08-14',
+        totalCalendarDays: 5,
+        deductedDays: 5,
+        overlappingHolidayDays: 0,
+        balanceBefore: 30,
+        balanceAfter: 25,
+        notes: '',
+        status: 'approved',
+      },
+    ];
+
+    // Another UDS member cannot take leave on overlapping dates
+    const sameGroupConflict = calculateLeaveRequest({
+      startDate: '2026-08-12',
+      endDate: '2026-08-16',
+      leaveType: annualType,
+      holidays,
+      settings,
+      currentRemainingBalance: 30,
+      existingRequests: [],
+      workGroup: 'UDS',
+      groupRequests: udsPeerReq,
+      employeeId: 'emp-1087282826',
+    });
+    expect(sameGroupConflict.valid).toBe(false);
+    expect(sameGroupConflict.error).toContain('UDS');
+
+    // A SAB member CAN take leave on those same dates (different groupRequests)
+    const differentGroupAllowed = calculateLeaveRequest({
+      startDate: '2026-08-12',
+      endDate: '2026-08-16',
+      leaveType: annualType,
+      holidays,
+      settings,
+      currentRemainingBalance: 30,
+      existingRequests: [],
+      workGroup: 'SAB',
+      groupRequests: [],
+      employeeId: 'emp-1107106401',
+    });
+    expect(differentGroupAllowed.valid).toBe(true);
+
+    // Direct Manager (100889) CAN override group conflict when adding for an employee
+    const managerOverrideAllowed = calculateLeaveRequest({
+      startDate: '2026-08-12',
+      endDate: '2026-08-16',
+      leaveType: annualType,
+      holidays,
+      settings,
+      currentRemainingBalance: 30,
+      existingRequests: [],
+      workGroup: 'UDS',
+      groupRequests: udsPeerReq,
+      employeeId: 'emp-1087282826',
+      allowGroupOverride: true,
+    });
+    expect(managerOverrideAllowed.valid).toBe(true);
+    expect(managerOverrideAllowed.groupConflictWarning).toContain('UDS');
   });
 });

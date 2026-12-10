@@ -15,8 +15,8 @@ export const ForcePasswordChangeModal: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const hasMinLen = newPassword.length >= 6;
-  const isValidChars = /^[A-Za-z0-9!@#$%^&*._\-+]+$/.test(newPassword);
+  const hasMinLen = newPassword.length >= 4 && newPassword.length <= 10;
+  const isValidChars = /^\d+$/.test(newPassword);
   const notDefault = newPassword.trim() !== DEFAULT_TEMP_PASSWORD && newPassword.trim().length > 0;
   const matches = newPassword === confirmPassword && confirmPassword.length > 0;
 
@@ -59,7 +59,7 @@ export const ForcePasswordChangeModal: React.FC = () => {
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             مرحباً <strong>{employee?.fullName}</strong> (الرقم الوظيفي{' '}
             <span className="font-mono tabular-nums">{employee?.employeeNumber}</span>). لحماية
-            حسابك، يجب استبدال كلمة المرور المؤقتة بكلمة مرور جديدة (يمكنك استخدام 10 أرقام فقط أو حروف وأرقام).
+            حسابك، يجب استبدال كلمة المرور المؤقتة بكلمة مرور جديدة مكوّنة من أرقام فقط (من 4 إلى 10 أرقام).
           </p>
         </div>
 
@@ -100,11 +100,13 @@ export const ForcePasswordChangeModal: React.FC = () => {
             </label>
             <input
               type={showPwd ? 'text' : 'password'}
+              inputMode="numeric"
+              maxLength={10}
               required
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="مثال: 10 أرقام فقط أو حروف وأرقام (6 خانات فأكثر)"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
+              onChange={(e) => setNewPassword(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              placeholder="أرقام فقط (من 4 إلى 10 أرقام)"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm font-mono tabular-nums text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
             />
           </div>
 
@@ -114,26 +116,28 @@ export const ForcePasswordChangeModal: React.FC = () => {
             </label>
             <input
               type={showPwd ? 'text' : 'password'}
+              inputMode="numeric"
+              maxLength={10}
               required
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={(e) => setConfirmPassword(e.target.value.replace(/\D/g, '').slice(0, 10))}
               placeholder="أعد إدخال كلمة المرور الجديدة"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm font-mono tabular-nums text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
             />
           </div>
 
           <ul className="space-y-1.5 text-xs pt-1">
             <li className={`flex items-center gap-2 ${hasMinLen ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}`}>
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>6 خانات على الأقل (يُسمح بـ 10 أرقام فقط)</span>
+              <span>من 4 إلى 10 أرقام</span>
             </li>
             <li className={`flex items-center gap-2 ${isValidChars ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}`}>
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>أرقام أو حروف إنجليزية بدون مسافات</span>
+              <span>أرقام فقط بدون حروف أو مسافات</span>
             </li>
             <li className={`flex items-center gap-2 ${notDefault ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}`}>
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>مختلفة عن كلمة المرور الافتراضية المؤقتة (1234)</span>
+              <span>مختلفة عن كلمة المرور المؤقتة ({DEFAULT_TEMP_PASSWORD})</span>
             </li>
             <li className={`flex items-center gap-2 ${matches ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}`}>
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />

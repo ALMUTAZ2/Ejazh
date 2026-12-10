@@ -58,6 +58,10 @@ export interface CalculateLeaveInput {
   currentRemainingBalance: number;
   existingRequests: LeaveRequest[];
   excludeRequestId?: string;
+  workGroup?: string;
+  groupRequests?: LeaveRequest[];
+  employeeId?: string;
+  allowGroupOverride?: boolean;
 }
 
 /**
@@ -79,6 +83,10 @@ export function calculateLeaveRequest(input: CalculateLeaveInput): LeaveCalculat
     currentRemainingBalance,
     existingRequests,
     excludeRequestId,
+    workGroup,
+    groupRequests = [],
+    employeeId,
+    allowGroupOverride = false,
   } = input;
 
   const baseEmpty: LeaveCalculationResult = {
@@ -172,11 +180,29 @@ export function calculateLeaveRequest(input: CalculateLeaveInput): LeaveCalculat
       rangesOverlap(startDate, endDate, req.startDate, req.endDate)
   );
 
+  // Group conflict check: employees in the same workGroup cannot take leave at the same time
+  const groupConflictStatuses = new Set(['pending', 'approved']);
+  const groupConflictReq =
+    workGroup && groupRequests.length > 0
+      ? groupRequests.find(
+          (req) =>
+            req.id !== excludeRequestId &&
+            (!employeeId || req.employeeId !== employeeId) &&
+            groupConflictStatuses.has(req.status) &&
+            rangesOverlap(startDate, endDate, req.startDate, req.endDate)
+        )
+      : undefined;
+
   const hasOverlap = Boolean(overlappingReq);
   const exceedsBalance = deductsFromAnnual && deductedDays > currentRemainingBalance;
   const balanceAfter = deductsFromAnnual
     ? Math.max(0, Number((currentRemainingBalance - deductedDays).toFixed(2)))
     : currentRemainingBalance;
+
+  const groupConflictWarning =
+    groupConflictReq && allowGroupOverride
+      ? `تنبيه: يوجد تعارض مع إجازة الموظف (${groupConflictReq.employeeName}) في مجموعة (${workGroup}) للفترة ${groupConflictReq.startDate} إلى ${groupConflictReq.endDate} (متاح التجاوز بصلاحية الرئيس المباشر).`
+      : undefined;
 
   let error: string | undefined;
   if (spansMultipleYears) {
@@ -184,6 +210,8 @@ export function calculateLeaveRequest(input: CalculateLeaveInput): LeaveCalculat
       'لا يمكن دمج طلب واحد عبر سنتين ميلاديتين (ديسمبر - يناير). يرجى تقديم طلب منفصل لكل سنة ميلادية لضمان دقة رصيد كل سنة.';
   } else if (hasOverlap) {
     error = `يوجد تداخل زمني مع طلب إجازة قائم رقم (${overlappingReq?.requestNumber}).`;
+  } else if (groupConflictReq && !allowGroupOverride) {
+    error = `لا يمكن أخذ إجازة في نفس الوقت مع الموظف (${groupConflictReq.employeeName}) في مجموعة (${workGroup}) للفترة ${groupConflictReq.startDate} إلى ${groupConflictReq.endDate}.`;
   } else if (leaveType && totalCalendarDays > leaveType.maxDaysPerRequest) {
     error = `الحد الأقصى لنوع الإجازة (${leaveType.nameAr}) هو ${leaveType.maxDaysPerRequest} يوماً للطلب الواحد.`;
   } else if (exceedsBalance) {
@@ -207,6 +235,7 @@ export function calculateLeaveRequest(input: CalculateLeaveInput): LeaveCalculat
     exceedsBalance,
     hasOverlap,
     overlappingRequestNumber: overlappingReq?.requestNumber,
+    groupConflictWarning,
   };
 }
 

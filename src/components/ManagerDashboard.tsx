@@ -10,6 +10,8 @@ import {
   CalendarDays,
   Ban,
   Search,
+  X,
+  Trash2,
 } from 'lucide-react';
 import {
   AppSection,
@@ -21,7 +23,7 @@ import {
 } from '../types';
 import { formatArabicDate, formatArabicDateTime, getTodayIsoDate } from '../utils/leaveCalculator';
 import { StatusLabel } from './StatusText';
-import { ActorMeta, cancelLeaveRequest, decideLeaveRequest } from '../services/firestoreService';
+import { ActorMeta, cancelLeaveRequest, decideLeaveRequest, deleteLeaveRequestAdmin } from '../services/firestoreService';
 import { parseFirestoreErrorMessage } from '../lib/firebase';
 import { useToast } from '../context/ToastContext';
 
@@ -50,11 +52,14 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | LeaveStatus>('pending');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [activeCardModal, setActiveCardModal] = useState<
+    'team' | 'available' | 'on_leave_today' | 'pending' | 'approved' | 'upcoming' | null
+  >(null);
 
   // Reason modal state for Reject / Return / Admin Cancel Approved
   const [modalAction, setModalAction] = useState<{
     req: LeaveRequest;
-    type: 'rejected' | 'returned' | 'cancel_approved';
+    type: 'rejected' | 'returned' | 'cancel_approved' | 'delete_approved';
   } | null>(null);
   const [reasonText, setReasonText] = useState('');
 
@@ -123,7 +128,20 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
 
     setBusyId(modalAction.req.id);
     try {
-      if (modalAction.type === 'cancel_approved') {
+      if (modalAction.type === 'delete_approved') {
+        const res = await deleteLeaveRequestAdmin({
+          requestId: modalAction.req.id,
+          actor,
+          reason: reasonText.trim(),
+        });
+        showToast(
+          'تم حذف الإجازة المعتمدة نهائياً',
+          'success',
+          res.restoredDays > 0
+            ? `أُعيدت ${res.restoredDays} أيام إلى رصيد ${modalAction.req.employeeName}`
+            : `الطلب: ${modalAction.req.requestNumber}`
+        );
+      } else if (modalAction.type === 'cancel_approved') {
         await cancelLeaveRequest({
           requestId: modalAction.req.id,
           actor,
@@ -181,7 +199,11 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
 
       {/* 6 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
-        <div className="bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <button
+          type="button"
+          onClick={() => setActiveCardModal('team')}
+          className="text-right bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 hover:border-[#0070F3]/60 rounded-xl p-4 transition-all cursor-pointer"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>إجمالي الفريق</span>
             <Users className="w-4 h-4 text-slate-400" />
@@ -189,9 +211,13 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           <p className="text-2xl font-bold font-mono tabular-nums text-[#001F5E] dark:text-white mt-2">
             {activeTeam.length}
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <button
+          type="button"
+          onClick={() => setActiveCardModal('available')}
+          className="text-right bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 hover:border-emerald-500/60 rounded-xl p-4 transition-all cursor-pointer"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>متاحون اليوم</span>
             <UserCheck className="w-4 h-4 text-emerald-500" />
@@ -199,9 +225,13 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-2">
             {availableCount}
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <button
+          type="button"
+          onClick={() => setActiveCardModal('on_leave_today')}
+          className="text-right bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 hover:border-[#0070F3]/60 rounded-xl p-4 transition-all cursor-pointer"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>في إجازة اليوم</span>
             <UserMinus className="w-4 h-4 text-[#0070F3]" />
@@ -209,9 +239,13 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           <p className="text-2xl font-bold font-mono tabular-nums text-[#005BC5] dark:text-[#4DA6FF] mt-2">
             {onLeaveTodayIds.size}
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <button
+          type="button"
+          onClick={() => setActiveCardModal('pending')}
+          className="text-right bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 hover:border-amber-500/60 rounded-xl p-4 transition-all cursor-pointer"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>طلبات معلقة</span>
             <Clock className="w-4 h-4 text-amber-500" />
@@ -219,9 +253,13 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           <p className="text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-2">
             {pendingCount}
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <button
+          type="button"
+          onClick={() => setActiveCardModal('approved')}
+          className="text-right bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 hover:border-emerald-500/60 rounded-xl p-4 transition-all cursor-pointer"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>طلبات معتمدة</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
@@ -229,9 +267,13 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           <p className="text-2xl font-bold font-mono tabular-nums text-[#001F5E] dark:text-white mt-2">
             {approvedCount}
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <button
+          type="button"
+          onClick={() => setActiveCardModal('upcoming')}
+          className="text-right bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 hover:border-[#0070F3]/60 rounded-xl p-4 transition-all cursor-pointer"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>إجازات قادمة</span>
             <CalendarDays className="w-4 h-4 text-slate-400" />
@@ -239,7 +281,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           <p className="text-2xl font-bold font-mono tabular-nums text-[#001F5E] dark:text-white mt-2">
             {upcomingCount}
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Approvals Table Section */}
@@ -385,18 +427,33 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                           </div>
                         )}
                         {req.status === 'approved' && isAdmin && (
-                          <button
-                            type="button"
-                            disabled={busyId === req.id}
-                            onClick={() => {
-                              setModalAction({ req, type: 'cancel_approved' });
-                              setReasonText('');
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-400 text-xs font-medium hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                          >
-                            <Ban className="w-3.5 h-3.5" />
-                            <span>إلغاء واستعادة الرصيد</span>
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busyId === req.id}
+                              onClick={() => {
+                                setModalAction({ req, type: 'cancel_approved' });
+                                setReasonText('');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-400 text-xs font-medium hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>إلغاء واستعادة الرصيد</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === req.id}
+                              onClick={() => {
+                                setModalAction({ req, type: 'delete_approved' });
+                                setReasonText('');
+                              }}
+                              title="حذف الإجازة المعتمدة نهائياً واستعادة الرصيد"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>حذف</span>
+                            </button>
+                          </div>
                         )}
                         {req.status === 'pending' && isOwnRequest && (
                           <span className="text-[11px] text-slate-400">لا يمكن الاعتماد الذاتي</span>
@@ -495,6 +552,8 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                 ? `رفض طلب الإجازة (${modalAction.req.requestNumber})`
                 : modalAction.type === 'returned'
                 ? `إعادة الطلب للتعديل (${modalAction.req.requestNumber})`
+                : modalAction.type === 'delete_approved'
+                ? `حذف الإجازة المعتمدة نهائياً (${modalAction.req.requestNumber})`
                 : `إلغاء إجازة معتمدة واستعادة الرصيد (${modalAction.req.requestNumber})`}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -538,6 +597,137 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* KPI Card Details Modal */}
+      {activeCardModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+          onClick={() => setActiveCardModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-2xl w-full max-h-[85vh] flex flex-col bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#001F5E] dark:text-white">
+                {activeCardModal === 'team' && `تفاصيل إجمالي الفريق (${activeTeam.length})`}
+                {activeCardModal === 'available' && `المتاحون للعمل اليوم (${availableCount})`}
+                {activeCardModal === 'on_leave_today' && `في إجازة اليوم (${onLeaveTodayIds.size})`}
+                {activeCardModal === 'pending' && `الطلبات المعلقة (${pendingCount})`}
+                {activeCardModal === 'approved' && `الطلبات المعتمدة (${approvedCount})`}
+                {activeCardModal === 'upcoming' && `الإجازات القادمة (${upcomingCount})`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveCardModal(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-2.5 text-xs">
+              {(activeCardModal === 'team' || activeCardModal === 'available') &&
+                (() => {
+                  const list =
+                    activeCardModal === 'team'
+                      ? activeTeam
+                      : activeTeam.filter((e) => !onLeaveTodayIds.has(e.id));
+                  if (list.length === 0) {
+                    return <p className="text-center text-slate-500 py-6">لا توجد بيانات للعرض.</p>;
+                  }
+                  return list.map((emp) => {
+                    const bal = balances.find(
+                      (b) => b.employeeId === emp.id && b.year === settings.activeYear
+                    );
+                    return (
+                      <div
+                        key={emp.id}
+                        className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#061129]"
+                      >
+                        <div>
+                          <p className="font-bold text-[#001F5E] dark:text-white">
+                            {emp.fullName}
+                            {emp.workGroup && (
+                              <span className="mr-2 px-2 py-0.5 rounded bg-[#0070F3]/10 text-[#005BC5] dark:text-[#4DA6FF] text-[10px]">
+                                {emp.workGroup}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                            {emp.jobTitle} ·{' '}
+                            <span className="font-mono tabular-nums">{emp.employeeNumber}</span>
+                          </p>
+                        </div>
+                        <div className="text-left shrink-0">
+                          <span className="text-slate-400">الرصيد المتبقي: </span>
+                          <strong className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {bal?.remainingDays ?? 0} يوم
+                          </strong>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+
+              {(activeCardModal === 'on_leave_today' ||
+                activeCardModal === 'pending' ||
+                activeCardModal === 'approved' ||
+                activeCardModal === 'upcoming') &&
+                (() => {
+                  const reqs = teamRequests
+                    .filter((r) => {
+                      if (activeCardModal === 'on_leave_today') {
+                        return r.status === 'approved' && today >= r.startDate && today <= r.endDate;
+                      }
+                      if (activeCardModal === 'pending') return r.status === 'pending';
+                      if (activeCardModal === 'approved') return r.status === 'approved';
+                      return r.status === 'approved' && r.startDate > today;
+                    })
+                    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+                  if (reqs.length === 0) {
+                    return <p className="text-center text-slate-500 py-6">لا توجد طلبات مطابقة حالياً.</p>;
+                  }
+                  return reqs.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#061129]"
+                    >
+                      <div>
+                        <p className="font-bold text-[#001F5E] dark:text-white">
+                          {req.employeeName}{' '}
+                          <span className="font-mono tabular-nums text-slate-400 font-normal">
+                            ({req.employeeNumber})
+                          </span>
+                        </p>
+                        <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                          {req.leaveTypeName} · من {formatArabicDate(req.startDate)} إلى{' '}
+                          {formatArabicDate(req.endDate)} ({req.totalCalendarDays} أيام)
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                          {req.requestNumber}
+                        </span>
+                        <StatusLabel status={req.status} />
+                      </div>
+                    </div>
+                  ));
+                })()}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveCardModal(null)}
+                className="px-4 py-1.5 rounded-lg bg-[#001F5E] dark:bg-[#0070F3] text-white text-xs font-semibold"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

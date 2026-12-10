@@ -17,7 +17,7 @@ import {
   SystemSettings,
 } from '../types';
 import { calculateLeaveRequest, formatArabicDate, getTodayIsoDate } from '../utils/leaveCalculator';
-import { ActorMeta, resubmitReturnedRequest, submitLeaveRequest } from '../services/firestoreService';
+import { ActorMeta, decideLeaveRequest, resubmitReturnedRequest, submitLeaveRequest } from '../services/firestoreService';
 import { parseFirestoreErrorMessage } from '../lib/firebase';
 import { useToast } from '../context/ToastContext';
 
@@ -53,9 +53,15 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
   const { showToast } = useToast();
   const activeLeaveTypes = useMemo(() => leaveTypes.filter((lt) => lt.isActive), [leaveTypes]);
 
+  const selectableEmployees = useMemo(() => {
+    const filtered = allEmployees.filter((e) => e.id !== currentEmployee?.id && e.isActive);
+    return filtered.length > 0 ? filtered : allEmployees;
+  }, [allEmployees, currentEmployee]);
+
   const [selectedEmpId, setSelectedEmpId] = useState<string>(
-    editingRequest?.employeeId || currentEmployee?.id || allEmployees[0]?.id || ''
+    editingRequest?.employeeId || (isAdmin ? selectableEmployees[0]?.id : currentEmployee?.id) || allEmployees[0]?.id || ''
   );
+  const [approveImmediately, setApproveImmediately] = useState<boolean>(true);
   const [leaveTypeId, setLeaveTypeId] = useState<string>(
     editingRequest?.leaveTypeId || activeLeaveTypes.find((lt) => lt.code === 'ANNUAL')?.id || activeLeaveTypes[0]?.id || ''
   );
@@ -67,10 +73,16 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
-    if (!selectedEmpId) {
+    if (isAdmin && !editingRequest) {
+      if (!selectedEmpId || selectedEmpId === currentEmployee?.id) {
+        if (selectableEmployees[0]?.id) {
+          setSelectedEmpId(selectableEmployees[0].id);
+        }
+      }
+    } else if (!selectedEmpId) {
       setSelectedEmpId(currentEmployee?.id || allEmployees[0]?.id || '');
     }
-  }, [currentEmployee, allEmployees, selectedEmpId]);
+  }, [isAdmin, editingRequest, currentEmployee, allEmployees, selectableEmployees, selectedEmpId]);
 
   useEffect(() => {
     if (!leaveTypeId && activeLeaveTypes.length > 0) {
@@ -108,6 +120,16 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
     return allRequests.filter((r) => r.employeeId === targetEmployee.id);
   }, [allRequests, targetEmployee]);
 
+  const groupRequests = useMemo(() => {
+    if (!targetEmployee?.workGroup) return [];
+    const peerIds = new Set(
+      allEmployees
+        .filter((e) => e.id !== targetEmployee.id && e.workGroup === targetEmployee.workGroup)
+        .map((e) => e.id)
+    );
+    return allRequests.filter((r) => peerIds.has(r.employeeId));
+  }, [allEmployees, allRequests, targetEmployee]);
+
   const calc = useMemo(
     () =>
       calculateLeaveRequest({
@@ -119,8 +141,24 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
         currentRemainingBalance: targetBalance?.remainingDays ?? 0,
         existingRequests: employeeRequests,
         excludeRequestId: editingRequest?.id,
+        workGroup: targetEmployee?.workGroup,
+        groupRequests,
+        employeeId: targetEmployee?.id,
+        allowGroupOverride: isAdmin,
       }),
-    [startDate, endDate, selectedLeaveType, holidays, settings, targetBalance, employeeRequests, editingRequest]
+    [
+      startDate,
+      endDate,
+      selectedLeaveType,
+      holidays,
+      settings,
+      targetBalance,
+      employeeRequests,
+      editingRequest,
+      targetEmployee,
+      groupRequests,
+      isAdmin,
+    ]
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -157,6 +195,7 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
           holidays,
           settings,
           existingRequests: employeeRequests,
+          groupRequests,
           actor,
         });
         showToast('تم تعديل وإعادة إرسال الطلب بنجاح', 'success', `رقم الطلب: ${editingRequest.requestNumber}`);
@@ -171,9 +210,24 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
           holidays,
           settings,
           existingRequests: employeeRequests,
+          groupRequests,
           actor,
         });
-        showToast('تم إرسال طلب الإجازة بنجاح', 'success', `رقم الطلب المرجعي: ${res.requestNumber}`);
+        if (isAdmin && approveImmediately) {
+          await decideLeaveRequest({
+            requestId: res.requestId,
+            decision: 'approved',
+            actor,
+            isAdminActor: true,
+          });
+          showToast(
+            'تمت إضافة الإجازة واعتمادها بنجاح',
+            'success',
+            `رقم الطلب المرجعي: ${res.requestNumber} — ${targetEmployee.fullName}`
+          );
+        } else {
+          showToast('تم إرسال طلب الإجازة بنجاح', 'success', `رقم الطلب المرجعي: ${res.requestNumber}`);
+        }
       }
       onSubmitted();
     } catch (err) {
@@ -192,6 +246,8 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
           <h1 className="text-xl font-bold text-[#001F5E] dark:text-white">
             {editingRequest
               ? `تعديل وإعادة إرسال الطلب (${editingRequest.requestNumber})`
+              : isAdmin
+              ? 'إضافة إجازة لموظف'
               : 'تقديم طلب إجازة جديد'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -232,18 +288,25 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
             </div>
           )}
 
+          {calc.groupConflictWarning && (
+            <div className="p-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{calc.groupConflictWarning}</span>
+            </div>
+          )}
+
           {/* Employee Selection / Auto-filled Info */}
-          {isAdmin && !currentEmployee && !editingRequest ? (
+          {isAdmin && !editingRequest ? (
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-[#001F5E] dark:text-slate-200">
-                تقديم الطلب بالنيابة عن موظف (صلاحية مسؤول النظام)
+                اختر الموظف لإضافة الإجازة (صلاحية الرئيس المباشر)
               </label>
               <select
                 value={selectedEmpId}
                 onChange={(e) => setSelectedEmpId(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
               >
-                {allEmployees.map((emp) => (
+                {selectableEmployees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.fullName} — {emp.employeeNumber}
                   </option>
@@ -384,6 +447,20 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
             </label>
           </div>
 
+          {isAdmin && !editingRequest && (
+            <label className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border border-[#0070F3]/30 bg-[#0070F3]/5 dark:bg-[#0070F3]/10 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={approveImmediately}
+                onChange={(e) => setApproveImmediately(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#0070F3]"
+              />
+              <span className="text-xs font-semibold text-[#001F5E] dark:text-slate-200">
+                اعتماد الإجازة مباشرة بعد الإضافة (خصم الرصيد وإشعار الموظف فوراً)
+              </span>
+            </label>
+          )}
+
           <div className="pt-2 flex items-center justify-end gap-3">
             <button
               type="submit"
@@ -396,6 +473,10 @@ export const SubmitLeaveView: React.FC<SubmitLeaveViewProps> = ({
                   ? 'جاري التحقق والحفظ...'
                   : editingRequest
                   ? 'حفظ وإعادة إرسال الطلب'
+                  : isAdmin && approveImmediately
+                  ? 'إضافة واعتماد الإجازة'
+                  : isAdmin
+                  ? 'إضافة الإجازة للمراجعة'
                   : 'إرسال طلب الإجازة للاعتماد'}
               </span>
             </button>

@@ -11,12 +11,15 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   Department,
   Employee,
   LeaveBalance,
   LeaveRequest,
+  PasswordResetRequest,
   SystemSettings,
   UserRole,
 } from '../types';
@@ -24,7 +27,9 @@ import {
   ActorMeta,
   adminFlagPasswordReset,
   createEmployee,
+  dismissPasswordResetRequest,
   provisionEmployeeAuthAccount,
+  resolvePasswordResetRequest,
   updateEmployeeBalance,
   updateEmployeeRecord,
 } from '../services/firestoreService';
@@ -37,13 +42,14 @@ import { parseFirestoreErrorMessage } from '../lib/firebase';
 import { useToast } from '../context/ToastContext';
 import { ROLE_LABELS, StatusLabel } from './StatusText';
 import { formatArabicDate } from '../utils/leaveCalculator';
-import { DIRECT_MANAGER_ADMIN_ID } from '../data/seedData';
+import { DIRECT_MANAGER_ADMIN_ID, WORK_GROUPS } from '../data/seedData';
 
 interface EmployeesManagementViewProps {
   employees: Employee[];
   departments: Department[];
   balances: LeaveBalance[];
   requests: LeaveRequest[];
+  passwordResetRequests?: PasswordResetRequest[];
   settings: SystemSettings;
   actor: ActorMeta;
 }
@@ -53,11 +59,14 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
   departments,
   balances,
   requests,
+  passwordResetRequests = [],
   settings,
   actor,
 }) => {
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
+  const [resetPasswords, setResetPasswords] = useState<Record<string, string>>({});
+  const [resolvingReqId, setResolvingReqId] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
 
   // Add / Edit modal
@@ -68,6 +77,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
     fullName: '',
     departmentId: departments[0]?.id || 'dept-operations-01',
     jobTitle: '',
+    workGroup: '',
     managerId: '',
     role: 'employee' as UserRole,
     hireDate: '',
@@ -84,6 +94,13 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
   // History modal
   const [historyEmp, setHistoryEmp] = useState<Employee | null>(null);
 
+  // Password preview & change modal
+  const [passwordModalEmp, setPasswordModalEmp] = useState<Employee | null>(null);
+  const [newPasswordInput, setNewPasswordInput] = useState('112233');
+  const [showModalPassword, setShowModalPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [tempPasswordsByEmp, setTempPasswordsByEmp] = useState<Record<string, string>>({});
+
   // Excel import modal
   const [showImportModal, setShowImportModal] = useState(false);
   const [importRows, setImportRows] = useState<ExcelImportRow[]>([]);
@@ -91,7 +108,8 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
 
   const filteredEmployees = useMemo(() => {
     return employees.filter((e) => {
-      if (roleFilter !== 'all' && e.role !== roleFilter) return false;
+      if (roleFilter === 'employee' && e.role !== 'employee') return false;
+      if (roleFilter === 'manager' && e.role !== 'manager' && e.role !== 'admin') return false;
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         return (
@@ -105,7 +123,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
   }, [employees, roleFilter, search]);
 
   const managerCandidates = useMemo(
-    () => employees.filter((e) => e.isActive),
+    () => employees.filter((e) => e.isActive && (e.role === 'manager' || e.role === 'admin')),
     [employees]
   );
 
@@ -119,6 +137,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
       fullName: '',
       departmentId: departments[0]?.id || 'dept-operations-01',
       jobTitle: '',
+      workGroup: 'UDS',
       managerId: defaultManager,
       role: 'employee',
       hireDate: '',
@@ -136,6 +155,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
       fullName: emp.fullName,
       departmentId: emp.departmentId,
       jobTitle: emp.jobTitle,
+      workGroup: emp.workGroup || '',
       managerId: emp.managerId || '',
       role: emp.role,
       hireDate: emp.hireDate || '',
@@ -157,6 +177,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
             fullName: formState.fullName,
             departmentId: formState.departmentId,
             jobTitle: formState.jobTitle,
+            workGroup: formState.workGroup,
             managerId: formState.managerId,
             role: formState.role,
             hireDate: formState.hireDate,
@@ -174,6 +195,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
             fullName: formState.fullName,
             departmentId: formState.departmentId,
             jobTitle: formState.jobTitle,
+            workGroup: formState.workGroup,
             managerId: formState.managerId,
             role: formState.role,
             hireDate: formState.hireDate,
@@ -229,16 +251,118 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
     }
   };
 
-  const handleResetPassword = async (emp: Employee) => {
+  const handleResolveResetRequest = async (req: PasswordResetRequest) => {
+    const emp = employees.find((e) => e.employeeNumber === req.employeeNumber);
+    if (!emp) {
+      showToast('لم يتم العثور على موظف بهذا الرقم الوظيفي', 'error', req.employeeNumber);
+      return;
+    }
+    const newPwd = (resetPasswords[req.id] ?? '112233').trim();
+    if (newPwd.length < 4) {
+      showToast('كلمة المرور يجب أن تكون 4 أرقام على الأقل', 'error');
+      return;
+    }
+    setResolvingReqId(req.id);
     try {
-      await adminFlagPasswordReset(emp, actor);
+      const res = await resolvePasswordResetRequest({
+        requestId: req.id,
+        employee: emp,
+        newPassword: newPwd,
+        actor,
+      });
+      if (res.passwordUpdatedToDefault) {
+        showToast(
+          `تم تعيين كلمة المرور الجديدة (${newPwd}) بنجاح`,
+          'success',
+          `يمكن للموظف ${emp.fullName} الدخول الآن بكلمة المرور الجديدة.`
+        );
+      } else {
+        showToast(
+          'تمت معالجة الطلب وتفعيل التغيير الإلزامي',
+          'info',
+          `تنبيه: الضبط القسري لكلمة مرور مخصصة من الخادم يتطلب نشر Cloud Functions.`
+        );
+      }
+    } catch (err) {
+      showToast('تعذر تنفيذ الطلب', 'error', parseFirestoreErrorMessage(err));
+    } finally {
+      setResolvingReqId(null);
+    }
+  };
+
+  const handleDismissResetRequest = async (reqId: string) => {
+    try {
+      await dismissPasswordResetRequest(reqId);
+      showToast('تم إغلاق الطلب', 'info');
+    } catch (err) {
+      showToast('تعذر إغلاق الطلب', 'error', parseFirestoreErrorMessage(err));
+    }
+  };
+
+  const handleQuickGroupChange = async (emp: Employee, newGroup: string) => {
+    try {
+      await updateEmployeeRecord(
+        emp,
+        {
+          fullName: emp.fullName,
+          departmentId: emp.departmentId,
+          jobTitle: emp.jobTitle,
+          workGroup: newGroup,
+          managerId: emp.managerId,
+          role: emp.role,
+          hireDate: emp.hireDate,
+          phone: emp.phone,
+          isActive: emp.isActive,
+        },
+        settings.activeYear,
+        actor
+      );
       showToast(
-        'تم تفعيل إعادة تعيين كلمة المرور',
+        'تم تحديث المجموعة بنجاح',
         'success',
-        `سيُطلب من ${emp.fullName} تعيين كلمة مرور جديدة عند الدخول.`
+        `${emp.fullName} ← ${newGroup || 'بدون مجموعة'}`
       );
     } catch (err) {
+      showToast('تعذر تحديث المجموعة', 'error', parseFirestoreErrorMessage(err));
+    }
+  };
+
+  const openPasswordModal = (emp: Employee) => {
+    setPasswordModalEmp(emp);
+    setNewPasswordInput(tempPasswordsByEmp[emp.id] || '112233');
+    setShowModalPassword(false);
+  };
+
+  const handleSaveEmployeePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordModalEmp) return;
+    const cleaned = newPasswordInput.trim();
+    if (cleaned.length < 4) {
+      showToast('كلمة المرور يجب أن تكون 4 أرقام على الأقل', 'error');
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      const res = await adminFlagPasswordReset(passwordModalEmp, actor, cleaned);
+      setTempPasswordsByEmp((prev) => ({ ...prev, [passwordModalEmp.id]: cleaned }));
+      if (res.passwordUpdatedToDefault) {
+        showToast(
+          `تم تغيير كلمة المرور إلى (${cleaned}) بنجاح`,
+          'success',
+          `يمكن للموظف ${passwordModalEmp.fullName} الدخول الآن بكلمة المرور الجديدة.`
+        );
+      } else {
+        showToast(
+          'تم تفعيل إلزامية تغيير كلمة المرور',
+          'info',
+          `الموظف ${passwordModalEmp.fullName} لديه كلمة مرور مخصصة مسبقاً؛ التغيير القسري يتطلب نشر Cloud Functions.`
+        );
+      }
+      setPasswordModalEmp(null);
+    } catch (err) {
       showToast('تعذر الإجراء', 'error', parseFirestoreErrorMessage(err));
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -341,6 +465,70 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
         </div>
       </div>
 
+      {/* Pending Forgot-Password Requests from Employees */}
+      {passwordResetRequests.length > 0 && (
+        <div className="bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-800/60 rounded-xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold text-sm">
+              <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <span>طلبات إعادة تعيين كلمة المرور الواردة ({passwordResetRequests.length})</span>
+            </div>
+          </div>
+          <div className="space-y-2.5">
+            {passwordResetRequests.map((req) => {
+              const matchedEmp = employees.find((e) => e.employeeNumber === req.employeeNumber);
+              const pwdVal = resetPasswords[req.id] ?? '112233';
+              return (
+                <div
+                  key={req.id}
+                  className="bg-white dark:bg-[#0A1736] border border-amber-200 dark:border-amber-800/40 rounded-lg p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                >
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-bold text-[#001F5E] dark:text-white">
+                      {matchedEmp ? matchedEmp.fullName : 'رقم وظيفي غير مسجل'}
+                      <span className="mx-1.5 text-slate-400">·</span>
+                      <span className="font-mono tabular-nums text-[#005BC5] dark:text-[#4DA6FF]">
+                        {req.employeeNumber}
+                      </span>
+                    </p>
+                    <p className="text-slate-500 dark:text-slate-400">
+                      أدخل كلمة المرور المؤقتة الجديدة ليتمكن الموظف من تسجيل الدخول بها:
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <input
+                      type="text"
+                      value={pwdVal}
+                      onChange={(e) =>
+                        setResetPasswords((prev) => ({ ...prev, [req.id]: e.target.value }))
+                      }
+                      placeholder="112233"
+                      className="w-36 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-xs font-mono tabular-nums text-[#001F5E] dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={resolvingReqId === req.id || !matchedEmp}
+                      onClick={() => handleResolveResetRequest(req)}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#0070F3] hover:bg-[#005AD1] text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      {resolvingReqId === req.id ? 'جاري التعيين...' : 'تعيين كلمة المرور'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDismissResetRequest(req.id)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      تجاهل
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Filters */}
       <div className="bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#061129]">
@@ -348,8 +536,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
             [
               { id: 'all', label: `الكل (${employees.length})` },
               { id: 'employee', label: 'موظفون' },
-              { id: 'manager', label: 'مديرون مباشرون' },
-              { id: 'admin', label: 'مسؤولو النظام' },
+              { id: 'manager', label: 'الرئيس المباشر' },
             ] as const
           ).map((t) => (
             <button
@@ -387,6 +574,7 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
               <tr className="bg-slate-50 dark:bg-[#061129] border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                 <th className="px-4 py-3 font-medium">الموظف</th>
                 <th className="px-4 py-3 font-medium">الرقم الوظيفي</th>
+                <th className="px-4 py-3 font-medium">المجموعة</th>
                 <th className="px-4 py-3 font-medium">الدور</th>
                 <th className="px-4 py-3 font-medium">المدير المباشر</th>
                 <th className="px-4 py-3 font-medium">الرصيد ({settings.activeYear})</th>
@@ -416,6 +604,25 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
                     <td className="px-4 py-3 font-mono tabular-nums text-xs text-slate-700 dark:text-slate-200">
                       {emp.employeeNumber}
                     </td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap">
+                      {emp.role === 'employee' ? (
+                        <select
+                          aria-label={`مجموعة ${emp.fullName}`}
+                          value={emp.workGroup || ''}
+                          onChange={(e) => handleQuickGroupChange(emp, e.target.value)}
+                          className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#061129] text-xs font-semibold text-[#001F5E] dark:text-slate-200"
+                        >
+                          <option value="">— بدون —</option>
+                          {WORK_GROUPS.map((g) => (
+                            <option key={g} value={g}>
+                              {g}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-xs font-medium text-[#001F5E] dark:text-slate-200 whitespace-nowrap">
                       {ROLE_LABELS[emp.role]}
                     </td>
@@ -423,16 +630,22 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
                       {manager ? manager.fullName : 'غير معيّن'}
                     </td>
                     <td className="px-4 py-3 font-mono tabular-nums text-xs whitespace-nowrap">
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                        {bal?.remainingDays ?? 0}
-                      </span>
-                      <span className="text-slate-400 mx-1">/</span>
-                      <span className="text-slate-600 dark:text-slate-300">
-                        {(bal?.annualEntitlement ?? 0) + (bal?.carriedOverDays ?? 0)}
-                      </span>
-                      <span className="text-[10px] text-slate-400 mr-1.5">
-                        (مستخدم {bal?.usedDays ?? 0})
-                      </span>
+                      {emp.role === 'employee' ? (
+                        <>
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                            {bal?.remainingDays ?? 0}
+                          </span>
+                          <span className="text-slate-400 mx-1">/</span>
+                          <span className="text-slate-600 dark:text-slate-300">
+                            {(bal?.annualEntitlement ?? 0) + (bal?.carriedOverDays ?? 0)}
+                          </span>
+                          <span className="text-[10px] text-slate-400 mr-1.5">
+                            (مستخدم {bal?.usedDays ?? 0})
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-slate-400 font-sans">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs whitespace-nowrap">
                       <div className={emp.isActive ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
@@ -452,30 +665,35 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openBalanceModal(emp)}
-                          title="تعديل الرصيد السنوي"
-                          className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-[#005BC5] dark:text-[#4DA6FF] hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <Wallet className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setHistoryEmp(emp)}
-                          title="سجل إجازات الموظف"
-                          className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <History className="w-3.5 h-3.5" />
-                        </button>
+                        {emp.role === 'employee' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openBalanceModal(emp)}
+                              title="تعديل الرصيد السنوي"
+                              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-[#005BC5] dark:text-[#4DA6FF] hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHistoryEmp(emp)}
+                              title="سجل إجازات الموظف"
+                              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <History className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                         {emp.authUid ? (
                           <button
                             type="button"
-                            onClick={() => handleResetPassword(emp)}
-                            title="إعادة تعيين كلمة المرور"
-                            className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            onClick={() => openPasswordModal(emp)}
+                            title="معاينة وتغيير كلمة المرور"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-[11px] font-semibold"
                           >
                             <KeyRound className="w-3.5 h-3.5" />
+                            <span>كلمة المرور</span>
                           </button>
                         ) : (
                           <button
@@ -496,6 +714,115 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
           </table>
         </div>
       </div>
+
+      {/* Password Preview & Change Modal */}
+      {passwordModalEmp && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveEmployeePassword}
+            className="max-w-md w-full bg-white dark:bg-[#0A1736] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#001F5E] dark:text-white">
+                  معاينة وتغيير كلمة المرور
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {passwordModalEmp.fullName} ({passwordModalEmp.employeeNumber})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordModalEmp(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#061129] space-y-1.5 text-xs">
+              <p className="font-semibold text-[#001F5E] dark:text-slate-200">
+                حالة كلمة المرور الحالية:
+              </p>
+              {passwordModalEmp.mustChangePassword ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    كلمة المرور المؤقتة:{' '}
+                    <strong className="font-mono tabular-nums text-[#005BC5] dark:text-[#4DA6FF]">
+                      {showModalPassword
+                        ? tempPasswordsByEmp[passwordModalEmp.id] || '112233'
+                        : '••••••'}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowModalPassword((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[#005BC5] dark:text-[#4DA6FF] font-semibold hover:underline"
+                  >
+                    {showModalPassword ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>إخفاء</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>معاينة</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                  قام الموظف بتعيين كلمة مرور شخصية خاصة به (مشفّرة لدى Firebase ولا يمكن كشفها
+                  أمنياً). يمكنك تعيين كلمة مرور مؤقتة جديدة له أدناه.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-[#001F5E] dark:text-slate-200">
+                  تعيين كلمة مرور جديدة (4 أرقام على الأقل)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setNewPasswordInput('112233')}
+                  className="text-[11px] font-semibold text-[#005BC5] dark:text-[#4DA6FF] hover:underline"
+                >
+                  تعبئة 112233
+                </button>
+              </div>
+              <input
+                type="text"
+                required
+                minLength={4}
+                value={newPasswordInput}
+                onChange={(e) => setNewPasswordInput(e.target.value)}
+                placeholder="112233"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm font-mono tabular-nums text-[#001F5E] dark:text-white"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPasswordModalEmp(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="px-4 py-2 rounded-lg bg-[#0070F3] text-white text-xs font-semibold hover:opacity-95 disabled:opacity-60"
+              >
+                {savingPassword ? 'جاري الحفظ...' : 'حفظ وتعيين كلمة المرور'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Add / Edit Employee Modal */}
       {showAddModal && (
@@ -572,6 +899,22 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
 
               <div className="space-y-1">
                 <label className="block text-xs font-semibold text-[#001F5E] dark:text-slate-200">
+                  المجموعة (منع تعارض الإجازات)
+                </label>
+                <select
+                  value={formState.workGroup}
+                  onChange={(e) => setFormState((s) => ({ ...s, workGroup: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm"
+                >
+                  <option value="">— بدون مجموعة —</option>
+                  {WORK_GROUPS.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#001F5E] dark:text-slate-200">
                   الدور والصلاحية
                 </label>
                 <select
@@ -580,14 +923,14 @@ export const EmployeesManagementView: React.FC<EmployeesManagementViewProps> = (
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm"
                 >
                   <option value="employee">موظف (Employee)</option>
-                  <option value="manager">مدير مباشر (Manager)</option>
-                  <option value="admin">مسؤول النظام (Admin)</option>
+                  <option value="manager">المدير المباشر (Manager)</option>
+                  <option value="admin">الرئيس المباشر (صلاحية كاملة)</option>
                 </select>
               </div>
 
               <div className="space-y-1">
                 <label className="block text-xs font-semibold text-[#001F5E] dark:text-slate-200">
-                  المدير المباشر
+                  الرئيس المباشر
                 </label>
                 <select
                   value={formState.managerId}

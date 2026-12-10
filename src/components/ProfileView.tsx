@@ -115,7 +115,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div>
               <dt className="text-xs text-slate-500 dark:text-slate-400">المسمى الوظيفي</dt>
               <dd className="font-medium text-slate-700 dark:text-slate-200 mt-0.5">
-                {employee?.jobTitle || (isBootstrappedAdmin ? 'مسؤول النظام الرئيسي' : '—')}
+                {employee?.jobTitle || (isBootstrappedAdmin ? 'رئيس قسم استلام الاصول' : '—')}
               </dd>
             </div>
             <div>
@@ -125,7 +125,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div>
               <dt className="text-xs text-slate-500 dark:text-slate-400">الصلاحية المعتمدة</dt>
               <dd className="font-semibold text-[#005BC5] dark:text-[#4DA6FF] mt-0.5">
-                {employee ? ROLE_LABELS[employee.role] : 'مسؤول النظام'}
+                {employee ? ROLE_LABELS[employee.role] : 'الرئيس المباشر'}
               </dd>
             </div>
           </dl>
@@ -147,7 +147,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-[#001F5E] dark:text-slate-200">
-                  طلب تعديل بيانات شخصية (يُرفع لمسؤول النظام)
+                  طلب تعديل بيانات شخصية (يُرفع للرئيس المباشر)
                 </label>
                 <textarea
                   rows={3}
@@ -219,11 +219,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </label>
                 <input
                   type={showPwd ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={10}
                   required
                   value={newPwd}
-                  onChange={(e) => setNewPwd(e.target.value)}
-                  placeholder="6 خانات على الأقل (يُسمح بـ 10 أرقام فقط أو حروف وأرقام)"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
+                  onChange={(e) => setNewPwd(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="أرقام فقط (من 4 إلى 10 أرقام)"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm font-mono tabular-nums text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
                 />
               </div>
 
@@ -233,10 +235,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </label>
                 <input
                   type={showPwd ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={10}
                   required
                   value={confirmPwd}
-                  onChange={(e) => setConfirmPwd(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
+                  onChange={(e) => setConfirmPwd(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#061129] text-sm font-mono tabular-nums text-[#001F5E] dark:text-white focus:ring-2 focus:ring-[#0070F3] focus:outline-none"
                 />
               </div>
 

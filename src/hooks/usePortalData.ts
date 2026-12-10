@@ -19,6 +19,7 @@ import {
   LeaveBalance,
   LeaveRequest,
   LeaveType,
+  PasswordResetRequest,
   SystemSettings,
 } from '../types';
 
@@ -45,13 +46,14 @@ export interface PortalData {
   notifications: AppNotification[];
   unreadNotificationsCount: number;
   auditLogs: AuditLog[];
+  passwordResetRequests: PasswordResetRequest[];
 }
 
 export function usePortalData(): PortalData {
   const { firebaseUser, employee, authReady, effectiveRole, isBootstrappedAdmin } = useAuth();
   const uid = firebaseUser?.uid;
   const empId = employee?.id;
-  const isAdmin = effectiveRole === 'admin' || isBootstrappedAdmin;
+  const isAdmin = effectiveRole === 'admin' || effectiveRole === 'manager' || isBootstrappedAdmin;
   const isManager = effectiveRole === 'manager';
 
   const [loading, setLoading] = useState(true);
@@ -69,6 +71,7 @@ export function usePortalData(): PortalData {
   const [teamRequestsRaw, setTeamRequestsRaw] = useState<LeaveRequest[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [passwordResetRequests, setPasswordResetRequests] = useState<PasswordResetRequest[]>([]);
 
   useEffect(() => {
     if (!authReady || !uid) {
@@ -287,7 +290,7 @@ export function usePortalData(): PortalData {
       );
     }
 
-    // 9. Audit Logs (Admin only)
+    // 9. Audit Logs & Password Reset Requests (Admin only)
     if (isAdmin) {
       unsubs.push(
         onSnapshot(
@@ -301,8 +304,21 @@ export function usePortalData(): PortalData {
           (err) => handleFirestoreError(err, OperationType.LIST, 'auditLogs')
         )
       );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'passwordResetRequests'), where('status', '==', 'pending'), limit(50)),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<PasswordResetRequest, 'id'>) }))
+              .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+            setPasswordResetRequests(list);
+          },
+          () => setPasswordResetRequests([])
+        )
+      );
     } else {
       setAuditLogs([]);
+      setPasswordResetRequests([]);
     }
 
     return () => {
@@ -336,8 +352,8 @@ export function usePortalData(): PortalData {
   }, [teamRequestsRaw, myRequestsRaw]);
 
   const teamEmployees = useMemo(() => {
-    if (isAdmin) return employees;
-    if (isManager && empId) return employees.filter((e) => e.managerId === empId);
+    if (isAdmin) return employees.filter((e) => e.role === 'employee');
+    if (isManager && empId) return employees.filter((e) => e.managerId === empId && e.role === 'employee');
     return employee ? [employee] : [];
   }, [employees, isAdmin, isManager, empId, employee]);
 
@@ -368,5 +384,6 @@ export function usePortalData(): PortalData {
     notifications,
     unreadNotificationsCount,
     auditLogs,
+    passwordResetRequests,
   };
 }

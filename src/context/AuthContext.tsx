@@ -22,6 +22,7 @@ import {
   testFirestoreConnection,
 } from '../lib/firebase';
 import { Employee, UserRole } from '../types';
+import { DIRECT_MANAGER_ADMIN } from '../data/seedData';
 import { fetchEmployeeByAuthUid, writeAuditLog } from '../services/firestoreService';
 
 interface AuthContextValue {
@@ -52,7 +53,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [firestoreOnline, setFirestoreOnline] = useState(true);
 
   const isBootstrappedAdmin = Boolean(
-    firebaseUser?.email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser?.emailVerified
+    (firebaseUser?.email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser?.emailVerified) ||
+      firebaseUser?.email === employeeNumberToAuthEmail(DIRECT_MANAGER_ADMIN.employeeNumber)
   );
 
   const effectiveRole: UserRole = isBootstrappedAdmin
@@ -70,7 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (found && !found.isActive && !(user.email === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified)) {
       await firebaseSignOut(auth);
       setEmployee(null);
-      throw new Error('تم إيقاف هذا الحساب الوظيفي. يرجى مراجعة مسؤول النظام.');
+      throw new Error('تم إيقاف هذا الحساب الوظيفي. يرجى مراجعة الرئيس المباشر.');
     }
     setEmployee(found);
   }, []);
@@ -119,14 +121,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await firebaseSignOut(auth);
           return {
             ok: false,
-            error: 'لم يتم ربط هذا الحساب بملف موظف نشط. يرجى مراجعة مسؤول النظام.',
+            error: 'لم يتم ربط هذا الحساب بملف موظف نشط. يرجى مراجعة الرئيس المباشر.',
           };
         }
         if (!emp.isActive) {
           await firebaseSignOut(auth);
           return {
             ok: false,
-            error: 'تم إيقاف حسابك الوظيفي مؤقتاً. يرجى التواصل مع مسؤول النظام.',
+            error: 'تم إيقاف حسابك الوظيفي مؤقتاً. يرجى التواصل مع الرئيس المباشر.',
           };
         }
 
@@ -164,7 +166,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ) {
           return {
             ok: false,
-            error: 'الرقم الوظيفي أو كلمة المرور غير صحيحة. تأكد من تفعيل الحساب من مسؤول النظام.',
+            error: 'الرقم الوظيفي أو كلمة المرور غير صحيحة. تأكد من تفعيل الحساب من الرئيس المباشر.',
           };
         }
         if (code === 'auth/too-many-requests') {
@@ -204,7 +206,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: {
           uid: cred.user.uid,
           employeeId: emp?.id,
-          name: emp?.fullName || cred.user.displayName || cred.user.email || 'مسؤول النظام',
+          name: emp?.fullName || cred.user.displayName || cred.user.email || 'الرئيس المباشر',
           role: isAdminEmail ? 'admin' : emp?.role || 'employee',
         },
         action: 'login',
@@ -234,10 +236,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error('يجب تسجيل الدخول بحساب وظيفي لتغيير كلمة المرور.');
       }
       if (newPassword.trim() === DEFAULT_TEMP_PASSWORD) {
-        throw new Error('لا يُسمح باستخدام كلمة المرور الافتراضية (1234) بعد التغيير.');
+        throw new Error(`لا يُسمح باستخدام كلمة المرور الافتراضية (${DEFAULT_TEMP_PASSWORD}) بعد التغيير.`);
       }
-      if (newPassword.length < 6) {
-        throw new Error('يجب أن تتكون كلمة المرور الجديدة من 6 خانات على الأقل (يُسمح بـ 10 أرقام فقط أو حروف وأرقام).');
+      if (!/^\d{4,10}$/.test(newPassword.trim())) {
+        throw new Error('يجب أن تتكون كلمة المرور الجديدة من أرقام فقط (من 4 إلى 10 أرقام).');
       }
       if (currentPassword === newPassword) {
         throw new Error('كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
@@ -252,10 +254,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await updatePassword(firebaseUser, newDerived);
 
       if (employee.mustChangePassword) {
-        await updateDoc(doc(db, 'employees', employee.id), {
-          mustChangePassword: false,
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(doc(db, 'employees', employee.id), {
+            mustChangePassword: false,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          const idToken = await firebaseUser.getIdToken();
+          const resp = await fetch('/api/employee/clear-must-change-password', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+          });
+          if (!resp.ok) {
+            throw new Error('تعذر تحديث حالة كلمة المرور في قاعدة البيانات.');
+          }
+        }
       }
 
       await writeAuditLog({

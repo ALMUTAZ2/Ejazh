@@ -66,19 +66,13 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
       id: 'employee-dashboard',
       label: 'لوحة الموظف',
       icon: LayoutDashboard,
-      roles: ['employee', 'manager', 'admin'],
-    },
-    {
-      id: 'submit-leave',
-      label: 'تقديم طلب إجازة',
-      icon: CalendarPlus,
-      roles: ['employee', 'manager', 'admin'],
+      roles: ['employee'],
     },
     {
       id: 'my-requests',
       label: 'سجل إجازاتي',
       icon: FileText,
-      roles: ['employee', 'manager', 'admin'],
+      roles: ['employee'],
     },
     {
       id: 'manager-dashboard',
@@ -94,16 +88,22 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
       roles: ['manager', 'admin'],
     },
     {
+      id: 'submit-leave',
+      label: role === 'employee' ? 'تقديم طلب إجازة' : 'إضافة إجازة لموظف',
+      icon: CalendarPlus,
+      roles: ['employee', 'manager', 'admin'],
+    },
+    {
       id: 'admin-dashboard',
-      label: 'لوحة مسؤول النظام',
+      label: 'لوحة الرئيس المباشر',
       icon: Building2,
-      roles: ['admin'],
+      roles: ['manager', 'admin'],
     },
     {
       id: 'employees',
       label: 'إدارة الموظفين والأرصدة',
       icon: Users,
-      roles: ['admin'],
+      roles: ['manager', 'admin'],
     },
     {
       id: 'reports',
@@ -122,13 +122,13 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
       id: 'audit-logs',
       label: 'سجل التدقيق',
       icon: ShieldAlert,
-      roles: ['admin'],
+      roles: ['manager', 'admin'],
     },
     {
       id: 'settings',
       label: 'إعدادات النظام',
       icon: Settings,
-      roles: ['admin'],
+      roles: ['manager', 'admin'],
     },
     {
       id: 'profile',
@@ -173,7 +173,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           {!collapsed ? (
             <div className="min-w-0">
               <p className="text-[11px] font-medium text-[#7EC4FF] truncate">
-                {organizationName} · se.com.sa
+                {organizationName}
               </p>
               <span className="text-base font-bold tracking-tight text-white block truncate">
                 بوابة إجازاتي
@@ -296,7 +296,8 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                 type="button"
                 onClick={() => onSelectSection('notifications')}
                 aria-label="الإشعارات"
-                className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#DCE5F2] dark:border-[#1E3566] text-[#526484] dark:text-slate-200 hover:bg-[#EDF3FC] dark:hover:bg-[#11234A] transition-colors"
+                title="الإشعارات"
+                className="group relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#DCE5F2] dark:border-[#1E3566] text-[#526484] dark:text-slate-200 hover:bg-[#EDF3FC] dark:hover:bg-[#11234A] transition-colors"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
@@ -304,28 +305,32 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute top-full mt-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md bg-[#001542] text-white text-[11px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity shadow-md z-50"
+                >
+                  الإشعارات
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === 'dark' ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#DCE5F2] dark:border-[#1E3566] text-[#526484] dark:text-slate-200 hover:bg-[#EDF3FC] dark:hover:bg-[#11234A] transition-colors"
+                title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}
+                className="group relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#DCE5F2] dark:border-[#1E3566] text-[#526484] dark:text-slate-200 hover:bg-[#EDF3FC] dark:hover:bg-[#11234A] transition-colors"
               >
                 {theme === 'dark' ? (
                   <Sun className="w-4 h-4 text-amber-400" />
                 ) : (
                   <Moon className="w-4 h-4 text-[#001F5E]" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectSection('submit-leave')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0070F3] hover:bg-[#005AD1] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                <CalendarPlus className="w-3.5 h-3.5" />
-                <span>طلب إجازة جديد</span>
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute top-full mt-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md bg-[#001542] text-white text-[11px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity shadow-md z-50"
+                >
+                  {theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}
+                </span>
               </button>
             </div>
           </div>

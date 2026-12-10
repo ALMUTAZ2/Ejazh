@@ -1,4 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { db } from './lib/firebase';
+import { DEFAULT_DEPARTMENT_ID, INITIAL_DEPARTMENTS, INITIAL_NINE_EMPLOYEES } from './data/seedData';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -36,10 +39,8 @@ const AuthenticatedPortal: React.FC = () => {
   const data = usePortalData();
 
   const defaultSection: AppSection =
-    effectiveRole === 'admin'
+    effectiveRole === 'admin' || effectiveRole === 'manager'
       ? 'admin-dashboard'
-      : effectiveRole === 'manager'
-      ? 'manager-dashboard'
       : 'employee-dashboard';
 
   const [activeSection, setActiveSection] = useState<AppSection>(defaultSection);
@@ -48,10 +49,8 @@ const AuthenticatedPortal: React.FC = () => {
   useEffect(() => {
     if (firebaseUser) {
       setActiveSection(
-        effectiveRole === 'admin'
+        effectiveRole === 'admin' || effectiveRole === 'manager'
           ? 'admin-dashboard'
-          : effectiveRole === 'manager'
-          ? 'manager-dashboard'
           : 'employee-dashboard'
       );
     }
@@ -65,11 +64,57 @@ const AuthenticatedPortal: React.FC = () => {
         employee?.fullName ||
         firebaseUser?.displayName ||
         firebaseUser?.email ||
-        'مسؤول النظام',
+        'الرئيس المباشر',
       role: effectiveRole,
     }),
     [firebaseUser, employee, effectiveRole]
   );
+
+  const isAdmin = effectiveRole === 'admin' || effectiveRole === 'manager' || isBootstrappedAdmin;
+  const isManagerOrAdmin = effectiveRole === 'manager' || isAdmin;
+
+  const deptSyncedRef = useRef(false);
+  useEffect(() => {
+    if (!firebaseUser || !isAdmin || deptSyncedRef.current || data.departments.length === 0) return;
+    const defaultDept = data.departments.find((d) => d.id === DEFAULT_DEPARTMENT_ID);
+    const targetDept = INITIAL_DEPARTMENTS[0];
+    if (defaultDept && defaultDept.nameAr !== targetDept.nameAr) {
+      deptSyncedRef.current = true;
+      updateDoc(doc(db, 'departments', DEFAULT_DEPARTMENT_ID), {
+        nameAr: targetDept.nameAr,
+        nameEn: targetDept.nameEn,
+        code: targetDept.code,
+        updatedAt: serverTimestamp(),
+      }).catch((err) => {
+        deptSyncedRef.current = false;
+        console.warn('Department name sync note:', err);
+      });
+    }
+  }, [firebaseUser, isAdmin, data.departments]);
+
+  const groupSyncedRef = useRef(false);
+  useEffect(() => {
+    if (!firebaseUser || !isAdmin || groupSyncedRef.current || data.employees.length === 0) return;
+    const missingGroupSpecs = INITIAL_NINE_EMPLOYEES.filter((spec) => {
+      const emp = data.employees.find((e) => e.id === spec.id || e.employeeNumber === spec.employeeNumber);
+      return emp && !emp.workGroup;
+    });
+    if (missingGroupSpecs.length > 0) {
+      groupSyncedRef.current = true;
+      Promise.all(
+        missingGroupSpecs.map((spec) => {
+          const emp = data.employees.find((e) => e.id === spec.id || e.employeeNumber === spec.employeeNumber)!;
+          return updateDoc(doc(db, 'employees', emp.id), {
+            workGroup: spec.workGroup,
+            updatedAt: serverTimestamp(),
+          });
+        })
+      ).catch((err) => {
+        groupSyncedRef.current = false;
+        console.warn('WorkGroup sync note:', err);
+      });
+    }
+  }, [firebaseUser, isAdmin, data.employees]);
 
   if (!authReady) {
     return (
@@ -95,12 +140,10 @@ const AuthenticatedPortal: React.FC = () => {
     return <ForcePasswordChangeModal />;
   }
 
-  const isAdmin = effectiveRole === 'admin' || isBootstrappedAdmin;
-  const isManagerOrAdmin = effectiveRole === 'manager' || isAdmin;
   const pendingApprovalsCount = data.teamRequests.filter((r) => r.status === 'pending').length;
 
   const userDisplayName =
-    employee?.fullName || firebaseUser.displayName || firebaseUser.email || 'مسؤول النظام';
+    employee?.fullName || firebaseUser.displayName || firebaseUser.email || 'الرئيس المباشر';
 
   const handleSelectSection = (section: AppSection) => {
     if (section !== 'submit-leave') {
@@ -121,7 +164,7 @@ const AuthenticatedPortal: React.FC = () => {
       pendingApprovalsCount={pendingApprovalsCount}
       onSignOut={signOut}
     >
-      {activeSection === 'employee-dashboard' && (
+      {activeSection === 'employee-dashboard' && !isAdmin && (
         <EmployeeDashboard
           employee={employee}
           userDisplayName={userDisplayName}
@@ -150,7 +193,7 @@ const AuthenticatedPortal: React.FC = () => {
           actor={actor}
           onSubmitted={() => {
             setEditingRequest(null);
-            setActiveSection(employee ? 'my-requests' : 'manager-dashboard');
+            setActiveSection(isAdmin ? 'manager-dashboard' : 'my-requests');
           }}
           onCancelEdit={() => {
             setEditingRequest(null);
@@ -159,7 +202,7 @@ const AuthenticatedPortal: React.FC = () => {
         />
       )}
 
-      {activeSection === 'my-requests' && (
+      {activeSection === 'my-requests' && !isAdmin && (
         <MyRequestsView
           requests={employee ? data.myRequests : data.requests}
           actor={actor}
@@ -209,6 +252,7 @@ const AuthenticatedPortal: React.FC = () => {
       {activeSection === 'admin-dashboard' && isAdmin && (
         <AdminDashboard
           employees={data.employees}
+          departments={data.departments}
           balances={data.balances}
           requests={data.requests}
           settings={data.settings}
@@ -223,6 +267,7 @@ const AuthenticatedPortal: React.FC = () => {
           departments={data.departments}
           balances={data.balances}
           requests={data.requests}
+          passwordResetRequests={data.passwordResetRequests}
           settings={data.settings}
           actor={actor}
         />
@@ -230,7 +275,7 @@ const AuthenticatedPortal: React.FC = () => {
 
       {activeSection === 'reports' && isManagerOrAdmin && (
         <ReportsView
-          employees={isAdmin ? data.employees : data.teamEmployees}
+          employees={data.teamEmployees}
           departments={data.departments}
           balances={data.balances}
           requests={isAdmin ? data.requests : data.teamRequests}

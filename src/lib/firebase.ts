@@ -11,15 +11,17 @@ import {
   doc,
   getDocFromServer,
 } from 'firebase/firestore';
+import { getFunctions } from 'firebase/functions';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'motazz2020@gmail.com';
-export const DEFAULT_TEMP_PASSWORD = '1234';
+export const DEFAULT_TEMP_PASSWORD = '112233';
 export const CORPORATE_AUTH_DOMAIN_SUFFIX = '@ejazati.sec.sa';
 
 const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const functions = getFunctions(app, 'me-central1');
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

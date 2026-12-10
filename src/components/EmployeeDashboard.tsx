@@ -1,12 +1,12 @@
 import React, { useMemo } from 'react';
 import {
-  CalendarPlus,
   CalendarDays,
   Bell,
   ChevronLeft,
   Clock,
   CheckCircle2,
   Briefcase,
+  AlertCircle,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -28,6 +28,7 @@ import {
   SystemSettings,
 } from '../types';
 import { formatArabicDate, getTodayIsoDate } from '../utils/leaveCalculator';
+import { markNotificationRead } from '../services/firestoreService';
 import { StatusLabel } from './StatusText';
 
 interface EmployeeDashboardProps {
@@ -129,6 +130,14 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
     return cells;
   }, [calYear, calMonth, daysInMonth, firstDayOfWeek, requests, holidays]);
 
+  const unreadRejectedNotifs = useMemo(
+    () =>
+      notifications.filter(
+        (n) => !n.isRead && (n.type === 'request_rejected' || n.type === 'request_returned')
+      ),
+    [notifications]
+  );
+
   const deptName =
     departments.find((d) => d.id === employee?.departmentId)?.nameAr ?? 'الشركة السعودية للطاقة';
 
@@ -161,32 +170,62 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
             </p>
           ) : (
             <p className="text-sm text-slate-200">
-              أنت مسجل الدخول بحساب مسؤول النظام الإداري. يمكنك إدارة الموظفين والأرصدة والموافقات من لوحة المسؤول.
+              أنت مسجل الدخول بحساب الرئيس المباشر. يمكنك إدارة الموظفين والأرصدة والموافقات من لوحة الرئيس المباشر.
             </p>
           )}
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
-          {isAdminWithoutProfile && (
+        {isAdminWithoutProfile && (
+          <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('admin-dashboard')}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/20 bg-white/10 text-sm font-semibold text-white hover:bg-white/15 transition-colors whitespace-nowrap"
             >
               <Briefcase className="w-4 h-4 text-[#5EEAD4]" />
-              <span>الانتقال للوحة المسؤول</span>
+              <span>الانتقال للوحة الرئيس المباشر</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('submit-leave')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0070F3] hover:bg-[#005AD1] text-white text-sm font-semibold transition-colors whitespace-nowrap"
-          >
-            <CalendarPlus className="w-4 h-4" />
-            <span>تقديم طلب إجازة جديد</span>
-          </button>
-        </div>
+          </div>
+        )}
       </div>
+
+      {/* Unread Rejection / Return Alert Banner */}
+      {unreadRejectedNotifs.length > 0 && (
+        <div className="space-y-2.5">
+          {unreadRejectedNotifs.map((n) => (
+            <div
+              key={n.id}
+              className="rounded-xl border border-rose-300 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="text-sm font-bold text-rose-900 dark:text-rose-200">{n.title}</p>
+                  <p className="text-xs text-rose-800/90 dark:text-rose-300 leading-relaxed">
+                    {n.message}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('my-requests')}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors"
+                >
+                  عرض الطلب
+                </button>
+                <button
+                  type="button"
+                  onClick={() => markNotificationRead(n.id)}
+                  className="px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-700 text-xs font-semibold text-rose-800 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors"
+                >
+                  تم الاطلاع
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* 5 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -368,18 +407,10 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
           </div>
 
           {requests.length === 0 ? (
-            <div className="py-10 text-center space-y-3">
+            <div className="py-10 text-center space-y-2">
               <p className="text-sm text-[#63769B] dark:text-slate-400">
                 لم تقم بتقديم أي طلبات إجازة حتى الآن.
               </p>
-              <button
-                type="button"
-                onClick={() => onNavigate('submit-leave')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0070F3] hover:bg-[#005AD1] text-white text-xs font-semibold transition-colors"
-              >
-                <CalendarPlus className="w-3.5 h-3.5" />
-                <span>تقديم أول طلب إجازة</span>
-              </button>
             </div>
           ) : (
             <div className="overflow-x-auto">

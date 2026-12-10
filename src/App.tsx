@@ -162,8 +162,23 @@ const AuthenticatedPortal: React.FC = () => {
       organizationName={data.settings.organizationNameAr}
       unreadCount={data.unreadNotificationsCount}
       pendingApprovalsCount={pendingApprovalsCount}
+      pendingPasswordResetsCount={data.passwordResetRequests.length}
       onSignOut={signOut}
     >
+      {isAdmin && data.passwordResetRequests.length > 0 && activeSection !== 'employees' && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-100">
+          <div className="text-xs sm:text-sm font-semibold">
+            يوجد ({data.passwordResetRequests.length}) طلب إعادة تعيين كلمة مرور وارد من الموظفين بانتظار المراجعة.
+          </div>
+          <button
+            type="button"
+            onClick={() => handleSelectSection('employees')}
+            className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 transition-colors"
+          >
+            مراجعة الطلبات وتعيين كلمة المرور
+          </button>
+        </div>
+      )}
       {activeSection === 'employee-dashboard' && !isAdmin && (
         <EmployeeDashboard
           employee={employee}

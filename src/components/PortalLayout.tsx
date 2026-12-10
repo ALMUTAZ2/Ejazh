@@ -41,6 +41,7 @@ interface PortalLayoutProps {
   organizationName: string;
   unreadCount: number;
   pendingApprovalsCount: number;
+  pendingPasswordResetsCount?: number;
   onSignOut: () => void;
   children: React.ReactNode;
 }
@@ -54,6 +55,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
   organizationName,
   unreadCount,
   pendingApprovalsCount,
+  pendingPasswordResetsCount = 0,
   onSignOut,
   children,
 }) => {
@@ -104,6 +106,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
       label: 'إدارة الموظفين والأرصدة',
       icon: Users,
       roles: ['manager', 'admin'],
+      badge: pendingPasswordResetsCount > 0 ? pendingPasswordResetsCount : undefined,
     },
     {
       id: 'reports',

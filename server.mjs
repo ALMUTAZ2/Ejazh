@@ -535,13 +535,34 @@ app.post('/api/forgot-password', async (req, res) => {
       return res.status(400).json({ error: 'يرجى إدخال رقم وظيفي صحيح مكوّن من أرقام فقط.' });
     }
     const reqId = `pwd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    await getAdminDb().collection('passwordResetRequests').doc(reqId).set({
+    const db = getAdminDb();
+    await db.collection('passwordResetRequests').doc(reqId).set({
       employeeNumber: cleaned,
       note: String(req.body?.note || '').trim().slice(0, 300),
       status: 'pending',
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    // Notify Direct Manager (emp-100889) in-app so it appears in Notification Center immediately
+    try {
+      const empQuery = await db.collection('employees').where('employeeNumber', '==', cleaned).limit(1).get();
+      const empName = !empQuery.empty ? String(empQuery.docs[0].data()?.fullName || '') : '';
+      const notifId = `notif-pwd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      await db.collection('notifications').doc(notifId).set({
+        recipientEmployeeId: 'emp-100889',
+        title: 'طلب إعادة تعيين كلمة مرور',
+        body: empName
+          ? `طلب الموظف ${empName} (${cleaned}) إعادة تعيين كلمة المرور من شاشة الدخول.`
+          : `طلب الموظف رقم (${cleaned}) إعادة تعيين كلمة المرور من شاشة الدخول.`,
+        type: 'warning',
+        isRead: false,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    } catch (notifErr) {
+      console.warn('Password reset notification warning:', notifErr);
+    }
+
     return res.json({ ok: true, id: reqId });
   } catch (err) {
     console.error('Forgot password request error:', err);

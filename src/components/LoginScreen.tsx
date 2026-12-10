@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { firebaseConfig } from '../lib/firebase';
+import { apiUrl, firebaseConfig } from '../lib/firebase';
 import { submitForgotPasswordRequest } from '../services/firestoreService';
 
 function LogoDots({ size = 44 }: { size?: number }) {
@@ -81,7 +81,7 @@ export const LoginScreen: React.FC = () => {
     setResetSubmitting(true);
     try {
       if (targetEmp === '100889') {
-        const resp = await fetch('/api/manager/forgot-password', { method: 'POST' });
+        const resp = await fetch(apiUrl('/api/manager/forgot-password'), { method: 'POST' });
         const rawText = await resp.text();
         let data: { ok?: boolean; message?: string; error?: string } = {};
         try {
@@ -122,7 +122,7 @@ export const LoginScreen: React.FC = () => {
     }
     setResetSubmitting(true);
     try {
-      const resp = await fetch('/api/manager/verify-otp-reset', {
+      const resp = await fetch(apiUrl('/api/manager/verify-otp-reset'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code }),

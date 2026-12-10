@@ -19,6 +19,7 @@ import {
   applyAuthPersistence,
   deriveAuthPassword,
   employeeNumberToAuthEmail,
+  apiUrl,
   testFirestoreConnection,
 } from '../lib/firebase';
 import { Employee, UserRole } from '../types';
@@ -261,7 +262,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
         } catch {
           const idToken = await firebaseUser.getIdToken();
-          const resp = await fetch('/api/employee/clear-must-change-password', {
+          const resp = await fetch(apiUrl('/api/employee/clear-must-change-password'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

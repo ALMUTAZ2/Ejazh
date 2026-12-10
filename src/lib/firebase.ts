@@ -17,6 +17,14 @@ import firebaseConfig from '../../firebase-applet-config.json';
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'motazz2020@gmail.com';
 export const DEFAULT_TEMP_PASSWORD = '112233';
 export const CORPORATE_AUTH_DOMAIN_SUFFIX = '@ejazati.sec.sa';
+export const HOSTED_API_ORIGIN = 'https://leavehub-motazz2020-2657s-projects.vercel.app';
+
+export function apiUrl(path: string): string {
+  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    return `${HOSTED_API_ORIGIN}${path}`;
+  }
+  return path;
+}
 
 const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);

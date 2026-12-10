@@ -25,6 +25,7 @@ import {
   employeeNumberToAuthEmail,
   deriveAuthPassword,
   DEFAULT_TEMP_PASSWORD,
+  apiUrl,
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
@@ -793,7 +794,7 @@ export async function adminFlagPasswordReset(
     try {
       const idToken = await auth.currentUser?.getIdToken();
       if (idToken) {
-        const resp = await fetch('/api/admin/reset-password', {
+        const resp = await fetch(apiUrl('/api/admin/reset-password'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -904,7 +905,7 @@ export async function submitForgotPasswordRequest(
   const path = `passwordResetRequests/${reqId}`;
   try {
     try {
-      const resp = await fetch('/api/forgot-password', {
+      const resp = await fetch(apiUrl('/api/forgot-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ employeeNumber: cleaned, note: sanitizeString(note, 300) }),
@@ -1031,7 +1032,7 @@ export async function submitLeaveRequest(params: {
     try {
       const idToken = await auth.currentUser?.getIdToken();
       if (idToken) {
-        const resp = await fetch('/api/leave/check-group-conflict', {
+        const resp = await fetch(apiUrl('/api/leave/check-group-conflict'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1160,7 +1161,7 @@ export async function submitLeaveRequest(params: {
     if (!isManagerOverride) {
       auth.currentUser?.getIdToken().then((idToken) => {
         if (!idToken) return;
-        fetch('/api/notify/leave-submitted', {
+        fetch(apiUrl('/api/notify/leave-submitted'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1589,7 +1590,7 @@ export async function resubmitReturnedRequest(params: {
       try {
         const idToken = await auth.currentUser?.getIdToken();
         if (idToken) {
-          const resp = await fetch('/api/leave/check-group-conflict', {
+          const resp = await fetch(apiUrl('/api/leave/check-group-conflict'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

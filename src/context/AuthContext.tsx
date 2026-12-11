@@ -81,7 +81,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     testFirestoreConnection().then((res) => setFirestoreOnline(res.online));
 
+    const fallbackTimer = setTimeout(() => {
+      setAuthReady(true);
+    }, 3000);
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      clearTimeout(fallbackTimer);
       setFirebaseUser(user);
       try {
         await loadLinkedEmployee(user);
@@ -92,7 +97,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      clearTimeout(fallbackTimer);
+      unsubscribe();
+    };
   }, [loadLinkedEmployee]);
 
   const refreshEmployeeProfile = useCallback(async () => {

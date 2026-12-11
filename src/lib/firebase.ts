@@ -20,7 +20,7 @@ export const CORPORATE_AUTH_DOMAIN_SUFFIX = '@ejazati.sec.sa';
 export const HOSTED_API_ORIGIN = 'https://leavehub-git-main-motazz2020-2657s-projects.vercel.app';
 
 export function apiUrl(path: string): string {
-  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+  if (typeof window !== 'undefined' && window.location.protocol !== 'http:' && window.location.protocol !== 'https:') {
     return `${HOSTED_API_ORIGIN}${path}`;
   }
   return path;
